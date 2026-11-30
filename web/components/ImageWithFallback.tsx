@@ -74,7 +74,7 @@ export function ImageWithFallback({
       src={src}
       alt={alt}
       loading={loading ?? "lazy"}
-      fetchPriority={fetchPriority}
+      {...(fetchPriority ? { fetchpriority: fetchPriority } : {})}
       onError={() => setFailed(true)}
       onLoad={(e) => {
         const img = e.currentTarget;

@@ -43,9 +43,9 @@
 #                          At least one of the two sources is required.
 #   SYNC_SOURCE            default: auto (creators w/ rainforest failover;
 #                                         also: creators | rainforest)
-#   SYNC_RATINGS_SOURCE    default: rainforest (reinforce ratings when the
-#                                         Creators API withholds them; set to
-#                                         "off" to skip on price-only runs)
+#   SYNC_RATINGS_SOURCE    default: off (no rating reinforcement; set to
+#                                         "rainforest" to reinforce ratings
+#                                         when Creators API withholds them)
 #   AMAZON_PARTNER_TAG     default: flashlightrat-20
 #   PRUNE_THRESHOLD        default: 2 (0 = never disable; legacy name)
 #   SYNC_DELAY             default: 1s   (delay between Rainforest API calls)

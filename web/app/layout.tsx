@@ -69,7 +69,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Best Flashlights 2026 — FlashlightRatings",
     description: "Data-driven flashlight rankings & reviews. Compare specs, scores, and prices.",
-    images: [`${SITE_URL}/og-default.jpg`]
+    images: [{ url: `${SITE_URL}/og-default.jpg`, type: "image/jpeg" }]
   },
   robots: {
     index: true,

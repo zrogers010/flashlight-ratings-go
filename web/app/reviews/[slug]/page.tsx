@@ -308,9 +308,7 @@ export default async function BreakdownArticlePage({
 
   const isMissing = (val?: string | null) => !val || ['none', 'unknown'].includes(val.toLowerCase());
   
-  const batteryLabel = data.battery_types?.length
-    ? data.battery_types.join(" / ")
-    : null;
+  const batteryLabel = data.battery_types?.filter(bt => !isMissing(bt)).join(" / ") || null;
   const rechargeLabel = !isMissing(data.recharge_type) ? data.recharge_type : (data.usb_c_rechargeable ? "USB-C" : null);
 
   const { publishedAt, updatedAt } = reviewDates(data);
@@ -588,13 +586,13 @@ export default async function BreakdownArticlePage({
               {(() => {
                 const sentences: string[] = [];
                 if (batteryLabel || rechargeLabel) {
-                  const batteryText = batteryLabel ? `${batteryLabel} batteries` : 'batteries';
-                  const rechargeText = rechargeLabel ? ` with ${rechargeLabel} recharging` : '';
+                  const batteryText = batteryLabel ? `<strong>${batteryLabel}</strong> batteries` : 'batteries';
+                  const rechargeText = rechargeLabel ? ` with <strong>${rechargeLabel}</strong> recharging` : '';
                   sentences.push(`The ${name} runs on ${batteryText}${rechargeText}.`);
                 }
                 if (data.battery_included) sentences.push("A battery is included in the box.");
                 if (data.battery_replaceable) sentences.push("The battery is user-replaceable.");
-                return sentences.length > 0 ? sentences.join(' ') : 'Power system specifications not available.';
+                return sentences.length > 0 ? <span dangerouslySetInnerHTML={{ __html: sentences.join(' ') }} /> : 'Power system specifications not available.';
               })()}
             </p>
           </div>
@@ -627,9 +625,13 @@ export default async function BreakdownArticlePage({
               {(() => {
                 const sentences: string[] = [];
                 if (data.led_model || data.max_lumens) {
-                  const ledIntro = data.led_model ? `The ${data.led_model} LED` : "The LED emitter";
-                  const lumensText = data.max_lumens ? ` produces up to ${fmt(data.max_lumens)} lumens` : '';
-                  sentences.push(ledIntro + lumensText + '.');
+                  if (data.led_model && data.max_lumens) {
+                    sentences.push(`The ${data.led_model} LED produces up to ${fmt(data.max_lumens)} lumens.`);
+                  } else if (data.led_model) {
+                    sentences.push(`It uses an ${data.led_model} LED.`);
+                  } else if (data.max_lumens) {
+                    sentences.push(`The LED emitter produces up to ${fmt(data.max_lumens)} lumens.`);
+                  }
                 }
                 if (data.cri) sentences.push(`CRI is rated at ${data.cri}.`);
                 if (data.beam_pattern) sentences.push(`The beam pattern is ${data.beam_pattern.toLowerCase()}.`);
