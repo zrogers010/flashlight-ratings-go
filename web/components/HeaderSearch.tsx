@@ -37,7 +37,7 @@ export function HeaderSearch() {
         name="q"
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="Search flashlights…"
+        placeholder="Search…"
         autoComplete="off"
         enterKeyHint="search"
       />

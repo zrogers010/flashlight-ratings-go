@@ -133,8 +133,8 @@ ${COMPOSE} --profile tools run --rm \
   -e SYNC_ROTATE_DAYS="${SYNC_ROTATE_DAYS}" \
   -e SYNC_LIMIT="${SYNC_LIMIT}" \
   -e SYNC_OFFSET="${SYNC_OFFSET}" \
-  -e SYNC_SOURCE="${SYNC_SOURCE:-auto}" \
-  -e SYNC_RATINGS_SOURCE="${SYNC_RATINGS_SOURCE:-rainforest}" \
+  -e SYNC_SOURCE="${SYNC_SOURCE:-creators}" \
+  -e SYNC_RATINGS_SOURCE="${SYNC_RATINGS_SOURCE:-off}" \
   rainforest-sync \
   -mode="${SYNC_MODE}" \
   -delay="${SYNC_DELAY}" \

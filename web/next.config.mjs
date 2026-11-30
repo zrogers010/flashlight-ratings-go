@@ -73,6 +73,10 @@ const nextConfig = {
             value: "max-age=63072000; includeSubDomains; preload"
           },
           {
+            key: "X-Powered-By",
+            value: ""
+          },
+          {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",

@@ -39,10 +39,12 @@ export function ImageWithFallback({
   src,
   alt,
   loading,
+  fetchPriority,
 }: {
   src?: string;
   alt: string;
   loading?: "eager" | "lazy";
+  fetchPriority?: "high" | "low" | "auto";
 }) {
   const [failed, setFailed] = useState(false);
   const usable = src && !isBrokenPlaceholder(src);
@@ -59,6 +61,7 @@ export function ImageWithFallback({
         width={400}
         height={400}
         loading={loading ?? "lazy"}
+        priority={fetchPriority === "high"}
         sizes="(max-width: 600px) 280px, 360px"
         style={{ objectFit: "contain", width: "100%", height: "auto" }}
         onError={() => setFailed(true)}
@@ -71,6 +74,7 @@ export function ImageWithFallback({
       src={src}
       alt={alt}
       loading={loading ?? "lazy"}
+      fetchPriority={fetchPriority}
       onError={() => setFailed(true)}
       onLoad={(e) => {
         const img = e.currentTarget;
