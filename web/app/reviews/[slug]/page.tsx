@@ -583,17 +583,15 @@ export default async function BreakdownArticlePage({
           <div>
             <h3 style={{ fontSize: "0.9rem", marginBottom: 12 }}>Power System</h3>
             <p>
-              {(() => {
-                const sentences: string[] = [];
-                if (batteryLabel || rechargeLabel) {
-                  const batteryText = batteryLabel ? `<strong>${batteryLabel}</strong> batteries` : 'batteries';
-                  const rechargeText = rechargeLabel ? ` with <strong>${rechargeLabel}</strong> recharging` : '';
-                  sentences.push(`The ${name} runs on ${batteryText}${rechargeText}.`);
-                }
-                if (data.battery_included) sentences.push("A battery is included in the box.");
-                if (data.battery_replaceable) sentences.push("The battery is user-replaceable.");
-                return sentences.length > 0 ? <span dangerouslySetInnerHTML={{ __html: sentences.join(' ') }} /> : 'Power system specifications not available.';
-              })()}
+              {batteryLabel || rechargeLabel ? (
+                <>
+                  The {name} runs on {batteryLabel ? <strong>{batteryLabel}</strong> : ''}{batteryLabel ? ' batteries' : 'batteries'}{rechargeLabel ? <> with <strong>{rechargeLabel}</strong> recharging</> : ''}.
+                  {data.battery_included ? " A battery is included in the box." : ""}
+                  {data.battery_replaceable ? " The battery is user-replaceable." : ""}
+                </>
+              ) : (
+                'Power system specifications not available.'
+              )}
             </p>
           </div>
           <div>
@@ -628,7 +626,8 @@ export default async function BreakdownArticlePage({
                   if (data.led_model && data.max_lumens) {
                     sentences.push(`The ${data.led_model} LED produces up to ${fmt(data.max_lumens)} lumens.`);
                   } else if (data.led_model) {
-                    sentences.push(`It uses an ${data.led_model} LED.`);
+                    const article = /^[aeiouAEIOU]/.test(data.led_model) ? 'an' : 'a';
+                    sentences.push(`It uses ${article} ${data.led_model} LED.`);
                   } else if (data.max_lumens) {
                     sentences.push(`The LED emitter produces up to ${fmt(data.max_lumens)} lumens.`);
                   }
