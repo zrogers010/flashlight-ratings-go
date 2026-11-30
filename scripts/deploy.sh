@@ -441,7 +441,7 @@ do_install_cron() {
   CRON_LOG="${CRON_LOG:-${HOME}/catalog-sync.log}"
   CRON_TAG="# flashlightratings-catalog-sync"
   # Full catalog each run (no rotation). Soft-disable offers after N misses.
-  CRON_CMD="cd ${APP_DIR} && SYNC_ROTATE_DAYS=0 SYNC_SOURCE=creators SYNC_RATINGS_SOURCE=off PRUNE_THRESHOLD=${PRUNE_THRESHOLD} bash scripts/catalog-sync.sh >> ${CRON_LOG} 2>&1"
+  CRON_CMD="cd ${APP_DIR} && SYNC_ROTATE_DAYS=0 SYNC_SOURCE=auto SYNC_RATINGS_SOURCE=off PRUNE_THRESHOLD=${PRUNE_THRESHOLD} bash scripts/catalog-sync.sh >> ${CRON_LOG} 2>&1"
   CRON_LINE="${CRON_SCHEDULE} ${CRON_CMD} ${CRON_TAG}"
 
   echo "→ Installing frequent full-catalog cron entry:"

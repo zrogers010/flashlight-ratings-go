@@ -63,7 +63,7 @@ export const metadata: Metadata = {
     title: "Best Flashlights 2026 — Data-Driven Rankings & Reviews",
     description:
       "Compare 100+ flashlights ranked by algorithm across tactical, EDC, camping & more. Real specs, independent scoring, and live Amazon pricing.",
-    images: [{ url: `${SITE_URL}/og-default.jpg`, width: 1200, height: 630, alt: "FlashlightRatings — Data-Driven Flashlight Rankings & Reviews" }]
+    images: [{ url: `${SITE_URL}/og-default.jpg`, width: 1200, height: 630, alt: "FlashlightRatings — Data-Driven Flashlight Rankings & Reviews", type: "image/jpeg" }]
   },
   twitter: {
     card: "summary_large_image",

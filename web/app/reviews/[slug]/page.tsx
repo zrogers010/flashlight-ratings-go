@@ -306,10 +306,12 @@ export default async function BreakdownArticlePage({
     .filter((u) => !u.includes("._SCLZZZZZZZ_"))
     .slice(0, 3);
 
+  const isMissing = (val?: string | null) => !val || ['none', 'unknown'].includes(val.toLowerCase());
+  
   const batteryLabel = data.battery_types?.length
     ? data.battery_types.join(" / ")
-    : "Unknown";
-  const rechargeLabel = data.recharge_type || (data.usb_c_rechargeable ? "USB-C" : "None");
+    : null;
+  const rechargeLabel = !isMissing(data.recharge_type) ? data.recharge_type : (data.usb_c_rechargeable ? "USB-C" : null);
 
   const { publishedAt, updatedAt } = reviewDates(data);
   const SITE_URL = process.env.SITE_URL || "https://flashlightratings.com";
@@ -585,14 +587,14 @@ export default async function BreakdownArticlePage({
             <p>
               {(() => {
                 const sentences: string[] = [];
-                if (batteryLabel !== "Unknown" || rechargeLabel !== "None") {
-                  const batteryText = batteryLabel !== "Unknown" ? `<strong>${batteryLabel}</strong> batteries` : 'batteries';
-                  const rechargeText = rechargeLabel !== "None" ? ` with <strong>${rechargeLabel}</strong> recharging` : '';
+                if (batteryLabel || rechargeLabel) {
+                  const batteryText = batteryLabel ? `${batteryLabel} batteries` : 'batteries';
+                  const rechargeText = rechargeLabel ? ` with ${rechargeLabel} recharging` : '';
                   sentences.push(`The ${name} runs on ${batteryText}${rechargeText}.`);
                 }
                 if (data.battery_included) sentences.push("A battery is included in the box.");
                 if (data.battery_replaceable) sentences.push("The battery is user-replaceable.");
-                return sentences.length > 0 ? sentences.map(s => s.replace(/<strong>/g, '').replace(/<\/strong>/g, '')).join(' ') : 'Power system specifications not available.';
+                return sentences.length > 0 ? sentences.join(' ') : 'Power system specifications not available.';
               })()}
             </p>
           </div>
@@ -601,15 +603,18 @@ export default async function BreakdownArticlePage({
             <p>
               {(() => {
                 const sentences: string[] = [];
-                const parts: string[] = [];
-                if (data.body_material) parts.push(`Built from ${data.body_material.toLowerCase()}`);
-                if (data.weight_g) parts.push(`weighs ${fmt(data.weight_g)}g`);
-                if (data.length_mm) parts.push(`measures ${fmt(data.length_mm, 1)}mm in length`);
-                if (parts.length > 0) {
-                  const intro = data.body_material ? `${parts[0]}, the ${data.name}` : `The ${data.name}`;
-                  const rest = data.body_material ? parts.slice(1) : parts;
-                  sentences.push(intro + (rest.length > 0 ? ' ' + rest.join(' and ') : '') + '.');
+                const specs: string[] = [];
+                if (data.weight_g) specs.push(`weighs ${fmt(data.weight_g)}g`);
+                if (data.length_mm) specs.push(`measures ${fmt(data.length_mm, 1)}mm in length`);
+                
+                if (data.body_material && specs.length > 0) {
+                  sentences.push(`Built from ${data.body_material.toLowerCase()}, the ${data.name} ${specs.join(' and ')}.`);
+                } else if (data.body_material) {
+                  sentences.push(`The ${data.name} is built from ${data.body_material.toLowerCase()}.`);
+                } else if (specs.length > 0) {
+                  sentences.push(`The ${data.name} ${specs.join(' and ')}.`);
                 }
+                
                 if (data.head_diameter_mm) sentences.push(`The head diameter is ${fmt(data.head_diameter_mm, 1)}mm.`);
                 if (data.impact_resistance_m) sentences.push(`Impact resistance is rated at ${fmt(data.impact_resistance_m, 1)} meters.`);
                 return sentences.length > 0 ? sentences.join(' ') : 'Construction specifications not available.';
@@ -624,9 +629,7 @@ export default async function BreakdownArticlePage({
                 if (data.led_model || data.max_lumens) {
                   const ledIntro = data.led_model ? `The ${data.led_model} LED` : "The LED emitter";
                   const lumensText = data.max_lumens ? ` produces up to ${fmt(data.max_lumens)} lumens` : '';
-                  if (lumensText) {
-                    sentences.push(ledIntro + lumensText + '.');
-                  }
+                  sentences.push(ledIntro + lumensText + '.');
                 }
                 if (data.cri) sentences.push(`CRI is rated at ${data.cri}.`);
                 if (data.beam_pattern) sentences.push(`The beam pattern is ${data.beam_pattern.toLowerCase()}.`);

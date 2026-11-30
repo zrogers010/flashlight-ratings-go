@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
   images: {
     remotePatterns: [
       // Keep in lockstep with isAmazonHostedImage in internal/rainforest/sync.go
@@ -71,10 +72,6 @@ const nextConfig = {
           {
             key: "Strict-Transport-Security",
             value: "max-age=63072000; includeSubDomains; preload"
-          },
-          {
-            key: "X-Powered-By",
-            value: ""
           },
           {
             key: "Content-Security-Policy",
