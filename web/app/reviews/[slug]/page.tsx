@@ -306,10 +306,10 @@ export default async function BreakdownArticlePage({
     .filter((u) => !u.includes("._SCLZZZZZZZ_"))
     .slice(0, 3);
 
-  const batteryLabel = data.battery_types?.length
-    ? data.battery_types.join(" / ")
-    : "Unknown";
-  const rechargeLabel = data.recharge_type || (data.usb_c_rechargeable ? "USB-C" : "None");
+  const isMissing = (val?: string | null) => !val || ['none', 'unknown'].includes(val.toLowerCase());
+  
+  const batteryLabel = data.battery_types?.filter(bt => !isMissing(bt)).join(" / ") || null;
+  const rechargeLabel = !isMissing(data.recharge_type) ? data.recharge_type : (data.usb_c_rechargeable ? "USB-C" : null);
 
   const { publishedAt, updatedAt } = reviewDates(data);
   const SITE_URL = process.env.SITE_URL || "https://flashlightratings.com";
@@ -445,6 +445,7 @@ export default async function BreakdownArticlePage({
               src={images[0]}
               alt={`${name} product photo`}
               loading="eager"
+              fetchPriority="high"
             />
           </div>
         )}
@@ -582,42 +583,61 @@ export default async function BreakdownArticlePage({
           <div>
             <h3 style={{ fontSize: "0.9rem", marginBottom: 12 }}>Power System</h3>
             <p>
-              The {name} runs on <strong>{batteryLabel}</strong> batteries with{" "}
-              <strong>{rechargeLabel}</strong> recharging.
-              {data.battery_included
-                ? " A battery is included in the box."
-                : ""}
-              {data.battery_replaceable
-                ? " The battery is user-replaceable."
-                : ""}
+              {/* Test case: Energizer Vision HD+ PRO has battery_replaceable=true but no battery_types or recharge_type.
+                  Must render "The battery is user-replaceable." not fallback message. */}
+              {batteryLabel || rechargeLabel ? (
+                <>
+                  The {name} runs on {batteryLabel ? <strong>{batteryLabel}</strong> : ''}{batteryLabel ? ' batteries' : 'batteries'}{rechargeLabel ? <> with <strong>{rechargeLabel}</strong> recharging</> : ''}.
+                </>
+              ) : null}
+              {data.battery_included ? " A battery is included in the box." : ""}
+              {data.battery_replaceable ? " The battery is user-replaceable." : ""}
+              {!batteryLabel && !rechargeLabel && !data.battery_included && !data.battery_replaceable ? (
+                'Power system specifications not available.'
+              ) : null}
             </p>
           </div>
           <div>
             <h3 style={{ fontSize: "0.9rem", marginBottom: 12 }}>Construction</h3>
             <p>
-              {data.body_material ? `Built from ${data.body_material.toLowerCase()}, the ${data.name}` : `The ${data.name}`}
-              {data.weight_g ? ` weighs ${fmt(data.weight_g)}g` : ''}
-              {data.weight_g && data.length_mm ? ' and' : ''}
-              {data.length_mm ? ` measures ${fmt(data.length_mm, 1)}mm in length` : ''}.
-              {data.head_diameter_mm
-                ? ` The head diameter is ${fmt(data.head_diameter_mm, 1)}mm.`
-                : ""}
-              {data.impact_resistance_m
-                ? ` Impact resistance is rated at ${fmt(data.impact_resistance_m, 1)} meters.`
-                : ""}
+              {(() => {
+                const sentences: string[] = [];
+                const specs: string[] = [];
+                if (data.weight_g) specs.push(`weighs ${fmt(data.weight_g)}g`);
+                if (data.length_mm) specs.push(`measures ${fmt(data.length_mm, 1)}mm in length`);
+                
+                if (data.body_material && specs.length > 0) {
+                  sentences.push(`Built from ${data.body_material.toLowerCase()}, the ${data.name} ${specs.join(' and ')}.`);
+                } else if (data.body_material) {
+                  sentences.push(`The ${data.name} is built from ${data.body_material.toLowerCase()}.`);
+                } else if (specs.length > 0) {
+                  sentences.push(`The ${data.name} ${specs.join(' and ')}.`);
+                }
+                
+                if (data.head_diameter_mm) sentences.push(`The head diameter is ${fmt(data.head_diameter_mm, 1)}mm.`);
+                if (data.impact_resistance_m) sentences.push(`Impact resistance is rated at ${fmt(data.impact_resistance_m, 1)} meters.`);
+                return sentences.length > 0 ? sentences.join(' ') : 'Construction specifications not available.';
+              })()}
             </p>
           </div>
           <div>
             <h3 style={{ fontSize: "0.9rem", marginBottom: 12 }}>Emitter</h3>
             <p>
-              {data.led_model
-                ? `The ${data.led_model} LED`
-                : "The LED emitter"}
-              {data.max_lumens ? ` produces up to ${fmt(data.max_lumens)} lumens` : ''}.
-              {data.cri ? ` CRI is rated at ${data.cri}.` : ""}
-              {data.beam_pattern
-                ? ` The beam pattern is ${data.beam_pattern.toLowerCase()}.`
-                : ""}
+              {(() => {
+                const sentences: string[] = [];
+                if (data.led_model || data.max_lumens) {
+                  if (data.led_model && data.max_lumens) {
+                    sentences.push(`The ${data.led_model} LED produces up to ${fmt(data.max_lumens)} lumens.`);
+                  } else if (data.led_model) {
+                    sentences.push(`It uses the ${data.led_model} LED.`);
+                  } else if (data.max_lumens) {
+                    sentences.push(`The LED emitter produces up to ${fmt(data.max_lumens)} lumens.`);
+                  }
+                }
+                if (data.cri) sentences.push(`CRI is rated at ${data.cri}.`);
+                if (data.beam_pattern) sentences.push(`The beam pattern is ${data.beam_pattern.toLowerCase()}.`);
+                return sentences.length > 0 ? sentences.join(' ') : 'Emitter specifications not available.';
+              })()}
             </p>
           </div>
         </div>

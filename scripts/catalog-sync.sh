@@ -27,14 +27,14 @@
 #     SYNC_SOURCE=auto SYNC_RATINGS_SOURCE=off \
 #     RAINFOREST_MAX_PER_DAY=200 PRUNE_THRESHOLD=2 \
 #     bash scripts/catalog-sync.sh
-#   Creators API primary (free, batched), Rainforest fallback only.
+#   Creators API primary (free, batched), Rainforest fallback when eligibility lapses.
 #   RAINFOREST_MAX_PER_DAY=200 enforces genuine hard daily request ceiling.
-#   SYNC_RATINGS_SOURCE=off means Rainforest only on eligibility loss.
+#   SYNC_RATINGS_SOURCE=off means no rating reinforcement (Creators-only unless it fails).
 #
 # WARNING: `scripts/deploy.sh install-cron` defaults are 3×/day full-catalog
-# (06:00, 14:00, 22:00 UTC) with SYNC_SOURCE=auto. With fallback-only mode
-# (SYNC_RATINGS_SOURCE=off), Rainforest is only used when Creators eligibility
-# lapses. Set RAINFOREST_MAX_PER_DAY=200 to enforce request budget regardless.
+# (06:00, 14:00, 22:00 UTC) with SYNC_SOURCE=auto SYNC_RATINGS_SOURCE=off.
+# SYNC_SOURCE=auto uses Creators API as primary with Rainforest as failover.
+# Set RAINFOREST_MAX_PER_DAY=200 to enforce request budget regardless.
 #
 # Environment:
 #   AMAZON_CREATORS_CLIENT_ID / _SECRET
@@ -43,9 +43,9 @@
 #                          At least one of the two sources is required.
 #   SYNC_SOURCE            default: auto (creators w/ rainforest failover;
 #                                         also: creators | rainforest)
-#   SYNC_RATINGS_SOURCE    default: rainforest (reinforce ratings when the
-#                                         Creators API withholds them; set to
-#                                         "off" to skip on price-only runs)
+#   SYNC_RATINGS_SOURCE    default: off (no rating reinforcement; set to
+#                                         "rainforest" to reinforce ratings
+#                                         when Creators API withholds them)
 #   AMAZON_PARTNER_TAG     default: flashlightrat-20
 #   PRUNE_THRESHOLD        default: 2 (0 = never disable; legacy name)
 #   SYNC_DELAY             default: 1s   (delay between Rainforest API calls)
@@ -134,7 +134,7 @@ ${COMPOSE} --profile tools run --rm \
   -e SYNC_LIMIT="${SYNC_LIMIT}" \
   -e SYNC_OFFSET="${SYNC_OFFSET}" \
   -e SYNC_SOURCE="${SYNC_SOURCE:-auto}" \
-  -e SYNC_RATINGS_SOURCE="${SYNC_RATINGS_SOURCE:-rainforest}" \
+  -e SYNC_RATINGS_SOURCE="${SYNC_RATINGS_SOURCE:-off}" \
   rainforest-sync \
   -mode="${SYNC_MODE}" \
   -delay="${SYNC_DELAY}" \
