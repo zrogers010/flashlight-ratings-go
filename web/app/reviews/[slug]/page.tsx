@@ -583,15 +583,18 @@ export default async function BreakdownArticlePage({
           <div>
             <h3 style={{ fontSize: "0.9rem", marginBottom: 12 }}>Power System</h3>
             <p>
+              {/* Test case: Energizer Vision HD+ PRO has battery_replaceable=true but no battery_types or recharge_type.
+                  Must render "The battery is user-replaceable." not fallback message. */}
               {batteryLabel || rechargeLabel ? (
                 <>
                   The {name} runs on {batteryLabel ? <strong>{batteryLabel}</strong> : ''}{batteryLabel ? ' batteries' : 'batteries'}{rechargeLabel ? <> with <strong>{rechargeLabel}</strong> recharging</> : ''}.
-                  {data.battery_included ? " A battery is included in the box." : ""}
-                  {data.battery_replaceable ? " The battery is user-replaceable." : ""}
                 </>
-              ) : (
+              ) : null}
+              {data.battery_included ? " A battery is included in the box." : ""}
+              {data.battery_replaceable ? " The battery is user-replaceable." : ""}
+              {!batteryLabel && !rechargeLabel && !data.battery_included && !data.battery_replaceable ? (
                 'Power system specifications not available.'
-              )}
+              ) : null}
             </p>
           </div>
           <div>
@@ -626,8 +629,7 @@ export default async function BreakdownArticlePage({
                   if (data.led_model && data.max_lumens) {
                     sentences.push(`The ${data.led_model} LED produces up to ${fmt(data.max_lumens)} lumens.`);
                   } else if (data.led_model) {
-                    const article = /^[aeiouAEIOU]/.test(data.led_model) ? 'an' : 'a';
-                    sentences.push(`It uses ${article} ${data.led_model} LED.`);
+                    sentences.push(`It uses the ${data.led_model} LED.`);
                   } else if (data.max_lumens) {
                     sentences.push(`The LED emitter produces up to ${fmt(data.max_lumens)} lumens.`);
                   }
