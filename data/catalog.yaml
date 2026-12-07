@@ -9,7 +9,7 @@ products:
       description: The best-selling flashlight in the Fenix lineup and a perennial top-10 seller on Amazon. The PD36R Pro delivers 2,800 lumens through a Luminus SFT70 LED with a 380-meter throw, making it equally capable lighting up a backyard or reaching across a field. Dual tactical tail switches give you instant turbo and strobe without fumbling through modes, while USB-C fast charging tops off the included 5000mAh 21700 battery in about 3 hours. IP68 rated and built from hardened 6061-T6 aluminum, this is the flashlight that earns its place in your EDC rotation.
       release_year: 2023
       msrp_usd: 119.95
-      asin: B0BGMZ4YNC
+      asin: B0H7DDGK7V
       price_usd: 119.95
       rating_count: 3200
       average_rating: 4.7
@@ -175,7 +175,7 @@ products:
       description: A premium compact EDC flashlight with a focus on balanced performance. The LD30R puts out 1,600 lumens from a Luminus SST40 LED with excellent color temperature, reaching 261 meters. What sets it apart is the e-switch with lockout functionality that prevents accidental activation in your pocket, plus an all-metal body that feels substantial without being heavy. USB-C rechargeable with a single 18650 battery, it's sized for comfortable all-day pocket carry.
       release_year: 2023
       msrp_usd: 79.95
-      asin: B0CL57DZ91
+      asin: B0H8596GSB
       price_usd: 79.95
       rating_count: 800
       average_rating: 4.7
@@ -874,10 +874,10 @@ products:
       name: TC20 V2
       slug: thrunite-tc20-v2
       code: TC20V2
-      description: A high-output EDC flashlight that delivers flagship brightness at a mid-range price. The TC20 V2 pushes 4,068 lumens from four LEDs, creating an incredibly wide and bright beam ideal for outdoor activities and emergency situations. USB-C rechargeable with a 26650 battery for extended runtime, it provides up to 27 hours on medium mode. The solid build quality with aggressive knurling and IPX8 waterproofing makes it suitable for harsh conditions while remaining comfortable to carry daily.
+      description: A high-output EDC flashlight that delivers flagship brightness at a mid-range price. The TC20 V2 pushes 4,068 lumens from four LEDs, creating an incredibly wide and bright beam ideal for outdoor activities and emergency situations. USB-C rechargeable with a 26650 battery for extended runtime, it provides up to 27 hours on medium mode. The solid build quality with aggressive knurling and IPX8 waterproofing makes it suitable for harsh conditions while remaining comfortable to carry daily. Now sold as the TC20 V3.
       release_year: 2022
       msrp_usd: 55.99
-      asin: B0BLSDL8QH
+      asin: B0G46QJ7T4
       price_usd: 49.95
       rating_count: 2800
       average_rating: 4.5
@@ -1026,10 +1026,10 @@ products:
       name: IF22A
       slug: sofirn-if22a
       code: IF22A
-      description: A compact pocket thrower that reaches impressively far for its size. The Sofirn IF22A uses a Luminus SFT40 LED with a TIR optic to throw a focused beam over 680 meters from a light that fits comfortably in your hand. The beam is pencil-tight at distance with enough spill for close-range navigation. USB-C rechargeable with power bank functionality to charge your phone in a pinch. At around $30, this is the go-to recommendation for anyone asking "what's the farthest-reaching flashlight I can get for cheap?"
+      description: A compact pocket thrower that reaches impressively far for its size. The Sofirn IF22A uses a Luminus SFT40 LED with a TIR optic to throw a focused beam over 680 meters from a light that fits comfortably in your hand. The beam is pencil-tight at distance with enough spill for close-range navigation. USB-C rechargeable with power bank functionality to charge your phone in a pinch. At around $30, this is the go-to recommendation for anyone asking "what's the farthest-reaching flashlight I can get for cheap?" Now sold as the IF22A V2.
       release_year: 2022
       msrp_usd: 34.99
-      asin: B09SV4Q4PF
+      asin: B0HD6DQLZH
       price_usd: 29.99
       rating_count: 3800
       average_rating: 4.5
@@ -1302,7 +1302,7 @@ products:
       description: The enthusiast's choice for a high-CRI EDC flashlight. The Acebeam E75 uses four Nichia 519A emitters — prized for their 90+ CRI color rendering — to produce light that shows true colors rather than the bluish tint of cheaper LEDs. This matters when you're identifying objects, reading maps, or evaluating materials in the field. Output reaches 4,500 lumens with a 260-meter throw, powered by a single 21700 battery with USB-C charging. The magnetic tailcap, thermal regulation, and IP68 rating round out a flashlight that earns its cult following in the r/flashlight community.
       release_year: 2023
       msrp_usd: 99.9
-      asin: B0CC1K16SW
+      asin: B0HN2V6B67
       price_usd: 99.99
       rating_count: 620
       average_rating: 4.6
