@@ -31,6 +31,11 @@
 #   RAINFOREST_MAX_PER_DAY=200 enforces genuine hard daily request ceiling.
 #   SYNC_RATINGS_SOURCE=off means no rating reinforcement (Creators-only unless it fails).
 #
+# Manual sync with separate quota:
+#   Run a manual sync without depleting the cron's quota:
+#     SYNC_MANUAL_BUDGET=100 bash scripts/catalog-sync.sh
+#   This uses a separate budget file (.manual) with its own 100 req/day cap.
+#
 # WARNING: `scripts/deploy.sh install-cron` defaults are 3×/day full-catalog
 # (06:00, 14:00, 22:00 UTC) with SYNC_SOURCE=auto SYNC_RATINGS_SOURCE=off.
 # SYNC_SOURCE=auto uses Creators API as primary with Rainforest as failover.
@@ -47,6 +52,14 @@
 #                                         "rainforest" to reinforce ratings
 #                                         when Creators API withholds them)
 #   AMAZON_PARTNER_TAG     default: flashlightrat-20
+#   RAINFOREST_MAX_PER_DAY default: 200 (daily Rainforest request ceiling; used
+#                                       by cron. 0 = unlimited. 10k credits/month
+#                                       plan limit is ~333/day but keep headroom.)
+#   SYNC_MANUAL_BUDGET     default: 0 (when >0, manual runs use a separate budget
+#                                      file with this cap, independent of the cron's
+#                                      RAINFOREST_MAX_PER_DAY quota. E.g. set to 100
+#                                      for ad-hoc refreshes without hitting the daily
+#                                      cap. Uses .manual_budget.json suffix.)
 #   PRUNE_THRESHOLD        default: 2 (0 = never disable; legacy name)
 #   SYNC_DELAY             default: 1s   (delay between Rainforest API calls)
 #   SYNC_MODE              default: update  (update | discover | both)

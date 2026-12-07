@@ -421,6 +421,37 @@ func (s *Server) handleFlashlightBySlug(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Populate in_stock_alternates when product is unavailable
+	// Mirror the same logic as getFlashlightByID for consistency
+	hasValidAffiliateURL := item.AmazonURL != nil && *item.AmazonURL != ""
+	needsAlternate := item.AvailabilityStatus != "in_stock" || !hasValidAffiliateURL
+	if needsAlternate {
+		overallScore := 0.0
+		if item.OverallScore != nil {
+			overallScore = *item.OverallScore
+		}
+		
+		// Try each non-specialty use_case in confidence order
+		useCases, err := s.getNonSpecialtyUseCases(ctx, item.ID)
+		if err == nil && len(useCases) > 0 {
+			for _, useCase := range useCases {
+				alternates, err := s.findInStockAlternates(ctx, useCase, item.ID, overallScore, 3)
+				if err == nil && len(alternates) > 0 {
+					item.InStockAlternates = alternates
+					break
+				}
+			}
+		}
+		
+		// Fallback to overall if no alternates found from specific use_cases
+		if len(item.InStockAlternates) == 0 {
+			alternates, err := s.findInStockAlternates(ctx, "overall", item.ID, overallScore, 3)
+			if err == nil && len(alternates) > 0 {
+				item.InStockAlternates = alternates
+			}
+		}
+	}
+
 	writeJSON(w, http.StatusOK, item)
 }
 

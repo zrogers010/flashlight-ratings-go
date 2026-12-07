@@ -317,6 +317,9 @@ export default async function BreakdownArticlePage({
 
   const inStock = data.in_stock !== undefined && data.in_stock !== null ? data.in_stock : data.amazon_in_stock;
   const primaryUnavailable = !data.amazon_url || inStock === false;
+  
+  // Extract successor note from description (e.g. "Now sold as the TC20 V3.")
+  const successorNote = data.description?.match(/Now sold as the [^.]+\./)?.[0] || null;
 
   return (
     <article className="grid review-article">
@@ -396,6 +399,26 @@ export default async function BreakdownArticlePage({
               View Full Specs →
             </Link>
           </div>
+          {successorNote && (
+            <div style={{ marginTop: 12, padding: "8px 12px", background: "var(--surface-2)", borderRadius: "6px", fontSize: "0.85rem", color: "var(--text-muted)" }}>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ display: "inline", verticalAlign: "text-bottom", marginRight: "6px" }}
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 16v-4" />
+                <path d="M12 8h.01" />
+              </svg>
+              {successorNote}
+            </div>
+          )}
           {primaryUnavailable && data.in_stock_alternates && data.in_stock_alternates.length > 0 && (
             <div style={{ marginTop: 12, padding: "12px", background: "var(--surface-2)", borderRadius: "8px" }}>
               <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: 8 }}>
@@ -414,8 +437,8 @@ export default async function BreakdownArticlePage({
                       >
                         {alt.brand_name} {alt.name}
                         <svg
-                          width="10"
-                          height="10"
+                          width="12"
+                          height="12"
                           viewBox="0 0 24 24"
                           fill="none"
                           stroke="currentColor"
@@ -430,11 +453,7 @@ export default async function BreakdownArticlePage({
                         </svg>
                       </a>
                     )}
-                    <Link
-                      href={`/reviews/${alt.slug}`}
-                      className="chip chip-alt"
-                      style={{ fontSize: "0.75rem" }}
-                    >
+                    <Link href={`/reviews/${alt.slug}`} className="chip chip-alt" style={{ fontSize: "0.75rem" }}>
                       Review
                     </Link>
                   </div>
@@ -803,6 +822,26 @@ export default async function BreakdownArticlePage({
             Compare Models
           </Link>
         </div>
+        {successorNote && (
+          <div style={{ marginTop: 16, padding: "8px 12px", background: "var(--surface-2)", borderRadius: "6px", fontSize: "0.85rem", color: "var(--text-muted)" }}>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ display: "inline", verticalAlign: "text-bottom", marginRight: "6px" }}
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 16v-4" />
+              <path d="M12 8h.01" />
+            </svg>
+            {successorNote}
+          </div>
+        )}
         {primaryUnavailable && data.in_stock_alternates && data.in_stock_alternates.length > 0 && (
           <div style={{ marginTop: 16, padding: "12px", background: "var(--surface-2)", borderRadius: "8px" }}>
             <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: 8 }}>
@@ -821,8 +860,8 @@ export default async function BreakdownArticlePage({
                     >
                       {alt.brand_name} {alt.name}
                       <svg
-                        width="10"
-                        height="10"
+                        width="12"
+                        height="12"
                         viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
@@ -837,11 +876,7 @@ export default async function BreakdownArticlePage({
                       </svg>
                     </a>
                   )}
-                  <Link
-                    href={`/reviews/${alt.slug}`}
-                    className="chip chip-alt"
-                    style={{ fontSize: "0.75rem" }}
-                  >
+                  <Link href={`/reviews/${alt.slug}`} className="chip chip-alt" style={{ fontSize: "0.75rem" }}>
                     Review
                   </Link>
                 </div>
