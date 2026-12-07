@@ -706,6 +706,26 @@ WHERE f.id = $1
 				item.InStockAlternate = alternate
 			}
 		}
+		
+		// Also populate InStockAlternates with up to 3 alternatives for unavailable products
+		// This supports the "Not currently sold on Amazon" display with multiple alternatives
+		if len(useCases) > 0 {
+			for _, useCase := range useCases {
+				alternates, err := s.findInStockAlternates(ctx, useCase, item.ID, overallScore, 3)
+				if err == nil && len(alternates) > 0 {
+					item.InStockAlternates = alternates
+					break
+				}
+			}
+		}
+		
+		// Fallback to overall if no alternates found from specific use_cases
+		if len(item.InStockAlternates) == 0 {
+			alternates, err := s.findInStockAlternates(ctx, "overall", item.ID, overallScore, 3)
+			if err == nil && len(alternates) > 0 {
+				item.InStockAlternates = alternates
+			}
+		}
 	}
 	
 	return item, nil
@@ -1667,6 +1687,37 @@ func (s *Server) findInStockAlternate(ctx context.Context, useCase string, exclu
 	return nil, nil
 }
 
+func (s *Server) findInStockAlternates(ctx context.Context, useCase string, excludeID int64, sourceOverallScore float64, limit int) ([]inStockAlternate, error) {
+	// Find multiple in-stock alternatives with the same logic as findInStockAlternate
+	// but return up to 'limit' results instead of just one.
+	
+	var alternates []inStockAlternate
+	
+	// First try: same use_case, highest-ranked (get up to limit)
+	alts, err := s.findInStockAlternatesForUseCase(ctx, useCase, excludeID, sourceOverallScore, false, limit)
+	if err != nil {
+		return nil, err
+	}
+	alternates = append(alternates, alts...)
+	
+	// If we have enough alternates, return
+	if len(alternates) >= limit {
+		return alternates[:limit], nil
+	}
+	
+	// Second try: family fallback, closest overall_score
+	familyUseCase := mapUseCaseToFamily(useCase)
+	if familyUseCase != "" && familyUseCase != useCase && len(alternates) < limit {
+		alts, err = s.findInStockAlternatesForUseCase(ctx, familyUseCase, excludeID, sourceOverallScore, true, limit-len(alternates))
+		if err != nil {
+			return alternates, err
+		}
+		alternates = append(alternates, alts...)
+	}
+	
+	return alternates, nil
+}
+
 // mapUseCaseToFamily maps sparse niches to their parent family
 func mapUseCaseToFamily(useCase string) string {
 	switch useCase {
@@ -1974,6 +2025,197 @@ LIMIT 1
 	alternate.UseCaseTags = decodeJSONStringArray(useCaseTagsJSON)
 
 	return &alternate, nil
+}
+
+func (s *Server) findInStockAlternatesForUseCase(ctx context.Context, useCase string, excludeID int64, sourceOverallScore float64, matchClosestScore bool, limit int) ([]inStockAlternate, error) {
+	// Same logic as findInStockAlternateForUseCase but returns multiple results
+	orderClause := "rank_position ASC"
+	if matchClosestScore {
+		orderClause = fmt.Sprintf("ABS(overall_score - %f) ASC, score DESC, id ASC", sourceOverallScore)
+	}
+
+	useCaseFilter := ""
+	useCaseParam := -1
+	if useCase != "overall" {
+		useCaseFilter = `
+	  AND EXISTS (
+		SELECT 1
+		FROM flashlight_use_cases fuc
+		JOIN use_cases uc ON uc.id = fuc.use_case_id
+		WHERE fuc.flashlight_id = f.id
+		  AND uc.slug = $3
+	  )`
+		useCaseParam = 3
+	}
+
+	specialtyExclusion := ""
+	lumenFilter := ""
+	if !isSpecialtyUseCase(useCase) {
+		specialtyExclusion = `
+	  AND NOT EXISTS (
+		SELECT 1
+		FROM flashlight_use_cases fuc
+		JOIN use_cases uc ON uc.id = fuc.use_case_id
+		WHERE fuc.flashlight_id = f.id
+		  AND uc.slug IN ('penlight', 'keychain', 'toy')
+	  )`
+		lumenFilter = `
+	  AND (s.max_lumens IS NULL OR s.max_lumens >= 100)`
+	}
+
+	query := fmt.Sprintf(`
+WITH latest_run AS (
+	SELECT id
+	FROM scoring_runs
+	WHERE status = 'completed'
+	ORDER BY completed_at DESC NULLS LAST, id DESC
+	LIMIT 1
+),
+selected_profile AS (
+	SELECT id, slug
+	FROM scoring_profiles
+	WHERE slug = $1
+	LIMIT 1
+),
+latest_price AS (
+	SELECT DISTINCT ON (p.flashlight_id)
+		p.flashlight_id,
+		p.price,
+		p.in_stock
+	FROM flashlight_price_snapshots p
+	WHERE p.currency_code = 'USD'
+	ORDER BY p.flashlight_id, p.captured_at DESC
+),
+latest_scores AS (
+	SELECT
+		fs.flashlight_id,
+		MAX(CASE WHEN sp.slug = 'overall' THEN fs.score END) AS overall_score
+	FROM flashlight_scores fs
+	JOIN scoring_profiles sp ON sp.id = fs.profile_id
+	JOIN latest_run lr ON lr.id = fs.run_id
+	GROUP BY fs.flashlight_id
+),
+use_case_agg AS (
+	SELECT
+		fuc.flashlight_id,
+		json_agg(u.slug ORDER BY u.slug) AS use_case_tags
+	FROM flashlight_use_cases fuc
+	JOIN use_cases u ON u.id = fuc.use_case_id
+	GROUP BY fuc.flashlight_id
+),
+ranked_data AS (
+	SELECT
+		f.id,
+		b.name AS brand_name,
+		f.name,
+		f.slug,
+		COALESCE(fs.score, 0) AS score,
+		COALESCE(los.overall_score, 0) AS overall_score,
+		lm.url AS image_url,
+		la.affiliate_url,
+		COALESCE(uca.use_case_tags, '[]'::json) AS use_case_tags,
+		ROW_NUMBER() OVER (
+			ORDER BY
+				CASE WHEN lp.in_stock = FALSE THEN 1 ELSE 0 END ASC,
+				COALESCE(fs.score, 0) DESC,
+				f.id ASC
+		) AS rank_position
+	FROM flashlights f
+	JOIN brands b ON b.id = f.brand_id
+	LEFT JOIN flashlight_specs s ON s.flashlight_id = f.id
+	LEFT JOIN latest_price lp ON lp.flashlight_id = f.id
+	LEFT JOIN latest_scores los ON los.flashlight_id = f.id
+	LEFT JOIN use_case_agg uca ON uca.flashlight_id = f.id
+	JOIN selected_profile sp ON TRUE
+	LEFT JOIN flashlight_scores fs ON fs.flashlight_id = f.id
+		AND fs.profile_id = sp.id
+		AND fs.run_id = (SELECT id FROM latest_run)
+	LEFT JOIN LATERAL (
+		SELECT m.url
+		FROM flashlight_media m
+		WHERE m.flashlight_id = f.id
+		  AND m.media_type = 'image'
+		ORDER BY m.sort_order ASC, m.id ASC
+		LIMIT 1
+	) lm ON TRUE
+	LEFT JOIN LATERAL (
+		SELECT al.affiliate_url
+		FROM affiliate_links al
+		WHERE al.flashlight_id = f.id
+		  AND al.provider = 'amazon'
+		  AND al.region_code = 'US'
+		  AND al.is_active = TRUE
+		ORDER BY al.is_primary DESC, al.updated_at DESC, al.id DESC
+		LIMIT 1
+	) la ON TRUE
+	WHERE f.is_active = TRUE
+	  AND f.id != $2
+	  AND lp.in_stock = TRUE
+	  AND la.affiliate_url IS NOT NULL
+	  AND la.affiliate_url != ''%s%s%s
+)
+SELECT
+	id,
+	slug,
+	name,
+	brand_name,
+	score,
+	rank_position,
+	affiliate_url,
+	image_url,
+	use_case_tags
+FROM ranked_data
+ORDER BY %s
+LIMIT %d
+`, useCaseFilter, specialtyExclusion, lumenFilter, orderClause, limit)
+
+	var rows *sql.Rows
+	var err error
+	if useCaseParam > 0 {
+		rows, err = s.db.QueryContext(ctx, query, useCase, excludeID, useCase)
+	} else {
+		rows, err = s.db.QueryContext(ctx, query, useCase, excludeID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var alternates []inStockAlternate
+	for rows.Next() {
+		var (
+			alternate       inStockAlternate
+			imageURL        sql.NullString
+			affiliateURL    sql.NullString
+			score           float64
+			rankPosition    int
+			useCaseTagsJSON []byte
+		)
+		if err := rows.Scan(
+			&alternate.ID,
+			&alternate.Slug,
+			&alternate.Name,
+			&alternate.BrandName,
+			&score,
+			&rankPosition,
+			&affiliateURL,
+			&imageURL,
+			&useCaseTagsJSON,
+		); err != nil {
+			return nil, err
+		}
+
+		score = math.Round(score*10) / 10
+		alternate.Score = &score
+		alternate.RankPosition = &rankPosition
+		alternate.AffiliateURL = nullString(affiliateURL)
+		alternate.ImageURL = nullString(imageURL)
+		alternate.UseCaseTags = decodeJSONStringArray(useCaseTagsJSON)
+
+		alternates = append(alternates, alternate)
+	}
+
+	return alternates, rows.Err()
 }
 
 func (s *Server) finder(ctx context.Context, filters finderFilters, limit int) ([]finderRanking, error) {

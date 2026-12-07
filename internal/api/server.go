@@ -63,6 +63,7 @@ type flashlightItem struct {
 	InStock            *bool              `json:"in_stock"`
 	AvailabilityStatus string             `json:"availability_status"`
 	InStockAlternate   *inStockAlternate  `json:"in_stock_alternate,omitempty"`
+	InStockAlternates  []inStockAlternate `json:"in_stock_alternates,omitempty"`
 	OverallScore       *float64           `json:"overall_score,omitempty"`
 	TacticalScore      *float64           `json:"tactical_score,omitempty"`
 	EDCScore           *float64           `json:"edc_score,omitempty"`

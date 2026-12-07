@@ -28,7 +28,7 @@ export function BuyOnAmazonButton({
 
   // If no offers, show unavailable
   if (offers.length === 0 || inStock === false) {
-    return <span className="badge">Currently unavailable</span>;
+    return <span className="badge badge-unavailable">Not currently sold on Amazon</span>;
   }
 
   const primaryOffer = offers.find(o => o.isPrimary) || offers[0];

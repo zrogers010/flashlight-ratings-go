@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -140,7 +141,10 @@ func (c *Client) LookupProduct(ctx context.Context, asin string) (*ProductResult
 		result.Price = bw.Price.Value
 		result.Currency = bw.Price.Currency
 	}
-	result.InStock = bw.Availability.Type == "in_stock"
+	// A buybox offer with a price counts as in-stock unless availability
+	// explicitly says unavailable or out of stock. Missing availability
+	// labels (empty string) with a valid price are treated as available.
+	result.InStock = availabilityAllowsPurchase(bw.Availability.Type, bw.Price.Value)
 	result.IsPrime = bw.IsPrime
 	result.SoldByAmazon = bw.Fulfillment.IsSoldByAmazon
 	result.SellerName = bw.Fulfillment.ThirdPartySeller.Name
@@ -267,4 +271,40 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// availabilityAllowsPurchase determines if a product is purchasable based on
+// availability label and price. A buybox offer with a price counts as
+// available unless availability explicitly says it's not. This fixes the
+// issue where products with missing availability labels were incorrectly
+// marked as unavailable even when they had valid buy-box prices.
+func availabilityAllowsPurchase(availabilityType string, price float64) bool {
+	// No price means no valid offer
+	if price <= 0 {
+		return false
+	}
+	
+	// Normalize availability string
+	avail := strings.ToLower(strings.TrimSpace(availabilityType))
+	
+	// Explicit unavailability signals
+	unavailableSignals := []string{
+		"out_of_stock",
+		"out of stock",
+		"unavailable",
+		"not available",
+		"discontinued",
+		"temporarily unavailable",
+		"currently unavailable",
+	}
+	
+	for _, signal := range unavailableSignals {
+		if strings.Contains(avail, signal) {
+			return false
+		}
+	}
+	
+	// If we have a price and no explicit unavailability signal,
+	// treat as available (including empty/missing availability labels)
+	return true
 }
