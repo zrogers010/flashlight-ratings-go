@@ -71,6 +71,7 @@ export type FlashlightItem = {
   in_stock?: boolean | null;
   availability_status?: 'in_stock' | 'out_of_stock' | 'unknown';
   in_stock_alternate?: InStockAlternate | null;
+  in_stock_alternates?: InStockAlternate[];
 };
 
 export type FlashlightDetail = FlashlightItem & {

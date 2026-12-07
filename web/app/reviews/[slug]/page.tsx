@@ -396,45 +396,49 @@ export default async function BreakdownArticlePage({
               View Full Specs →
             </Link>
           </div>
-          {primaryUnavailable && data.in_stock_alternate && (
-            <div style={{ marginTop: 12 }}>
-              <strong style={{ fontSize: "0.85rem", color: "var(--teal)", display: "block", marginBottom: 8 }}>
-                Best available alternative:
+          {primaryUnavailable && data.in_stock_alternates && data.in_stock_alternates.length > 0 && (
+            <div style={{ marginTop: 12, padding: "12px", background: "var(--surface-2)", borderRadius: "8px" }}>
+              <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: 8 }}>
+                In-stock alternatives:
               </strong>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-                {data.in_stock_alternate.affiliate_url && (
-                  <a
-                    href={data.in_stock_alternate.affiliate_url}
-                    target="_blank"
-                    rel="nofollow sponsored noopener noreferrer"
-                    className="buy-amazon-btn"
-                    style={{ fontSize: "0.9rem" }}
-                  >
-                    {data.in_stock_alternate.brand_name} {data.in_stock_alternate.name}
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden
+              <div style={{ display: "grid", gap: 8 }}>
+                {data.in_stock_alternates.slice(0, 3).map((alt) => (
+                  <div key={alt.id} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                    {alt.affiliate_url && (
+                      <a
+                        href={alt.affiliate_url}
+                        target="_blank"
+                        rel="nofollow sponsored noopener noreferrer"
+                        className="buy-amazon-btn"
+                        style={{ fontSize: "0.85rem" }}
+                      >
+                        {alt.brand_name} {alt.name}
+                        <svg
+                          width="10"
+                          height="10"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden
+                        >
+                          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                          <polyline points="15 3 21 3 21 9" />
+                          <line x1="10" y1="14" x2="21" y2="3" />
+                        </svg>
+                      </a>
+                    )}
+                    <Link
+                      href={`/reviews/${alt.slug}`}
+                      className="chip chip-alt"
+                      style={{ fontSize: "0.75rem" }}
                     >
-                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                      <polyline points="15 3 21 3 21 9" />
-                      <line x1="10" y1="14" x2="21" y2="3" />
-                    </svg>
-                  </a>
-                )}
-                <Link
-                  href={`/reviews/${data.in_stock_alternate.slug}`}
-                  className="chip chip-alt"
-                  style={{ fontSize: "0.85rem" }}
-                >
-                  {data.in_stock_alternate.brand_name} {data.in_stock_alternate.name} review
-                </Link>
+                      Review
+                    </Link>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -799,45 +803,49 @@ export default async function BreakdownArticlePage({
             Compare Models
           </Link>
         </div>
-        {primaryUnavailable && data.in_stock_alternate && (
-          <div style={{ marginTop: 16 }}>
-            <strong style={{ fontSize: "0.85rem", color: "var(--teal)", display: "block", marginBottom: 8 }}>
-              Best available alternative:
+        {primaryUnavailable && data.in_stock_alternates && data.in_stock_alternates.length > 0 && (
+          <div style={{ marginTop: 16, padding: "12px", background: "var(--surface-2)", borderRadius: "8px" }}>
+            <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: 8 }}>
+              In-stock alternatives:
             </strong>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-              {data.in_stock_alternate.affiliate_url && (
-                <a
-                  href={data.in_stock_alternate.affiliate_url}
-                  target="_blank"
-                  rel="nofollow sponsored noopener noreferrer"
-                  className="buy-amazon-btn"
-                  style={{ fontSize: "0.9rem" }}
-                >
-                  {data.in_stock_alternate.brand_name} {data.in_stock_alternate.name}
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden
+            <div style={{ display: "grid", gap: 8 }}>
+              {data.in_stock_alternates.slice(0, 3).map((alt) => (
+                <div key={alt.id} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  {alt.affiliate_url && (
+                    <a
+                      href={alt.affiliate_url}
+                      target="_blank"
+                      rel="nofollow sponsored noopener noreferrer"
+                      className="buy-amazon-btn"
+                      style={{ fontSize: "0.85rem" }}
+                    >
+                      {alt.brand_name} {alt.name}
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden
+                      >
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                        <polyline points="15 3 21 3 21 9" />
+                        <line x1="10" y1="14" x2="21" y2="3" />
+                      </svg>
+                    </a>
+                  )}
+                  <Link
+                    href={`/reviews/${alt.slug}`}
+                    className="chip chip-alt"
+                    style={{ fontSize: "0.75rem" }}
                   >
-                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                    <polyline points="15 3 21 3 21 9" />
-                    <line x1="10" y1="14" x2="21" y2="3" />
-                  </svg>
-                </a>
-              )}
-              <Link
-                href={`/reviews/${data.in_stock_alternate.slug}`}
-                className="chip chip-alt"
-                style={{ fontSize: "0.85rem" }}
-              >
-                {data.in_stock_alternate.brand_name} {data.in_stock_alternate.name} review
-              </Link>
+                    Review
+                  </Link>
+                </div>
+              ))}
             </div>
           </div>
         )}
