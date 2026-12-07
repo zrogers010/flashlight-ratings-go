@@ -56,23 +56,39 @@ func main() {
 
 	partnerTag := envOr("AMAZON_PARTNER_TAG", "flashlightrat-20")
 	
-	// Rainforest daily budget (hard ceiling on API requests)
+	// Rainforest daily budget (hard ceiling on API requests).
+	// RAINFOREST_MAX_PER_DAY: default budget (used by cron).
+	// SYNC_MANUAL_BUDGET: separate budget for manual runs (uses .manual_budget.json).
+	// When SYNC_MANUAL_BUDGET is set, manual runs get their own quota independent
+	// of the cron's budget, allowing ad-hoc refreshes without hitting the daily cap.
 	rainforestMaxPerDay := envInt("RAINFOREST_MAX_PER_DAY", 200)
+	manualBudget := envInt("SYNC_MANUAL_BUDGET", 0)
 
 	// Rainforest client (fallback + ratings + legacy discovery).
 	var rfClient *rainforest.Client
 	if key := os.Getenv("RAINFOREST_API_KEY"); key != "" {
 		rfClient = rainforest.NewClient(key, *delay)
 		
+		// Choose budget: manual budget takes precedence if set, otherwise use default
+		budgetLimit := rainforestMaxPerDay
+		budgetPath := rainforest.BudgetPathFor(*csvPath)
+		budgetLabel := "default"
+		
+		if manualBudget > 0 {
+			// Manual runs use a separate budget file so they don't share quota with cron
+			budgetLimit = manualBudget
+			budgetPath = budgetPath + ".manual"
+			budgetLabel = "manual"
+		}
+		
 		// Attach budget tracker if limit > 0
-		if rainforestMaxPerDay > 0 {
-			budgetPath := rainforest.BudgetPathFor(*csvPath)
-			budget, err := rainforest.NewDailyBudget(budgetPath, rainforestMaxPerDay)
+		if budgetLimit > 0 {
+			budget, err := rainforest.NewDailyBudget(budgetPath, budgetLimit)
 			if err != nil {
-				log.Fatalf("initialize rainforest budget: %v", err)
+				log.Fatalf("initialize rainforest %s budget: %v", budgetLabel, err)
 			}
 			rfClient.SetBudget(budget)
-			log.Printf("Rainforest budget: %d/%d used today", budget.Used(), rainforestMaxPerDay)
+			log.Printf("Rainforest %s budget: %d/%d used today", budgetLabel, budget.Used(), budgetLimit)
 		}
 	}
 

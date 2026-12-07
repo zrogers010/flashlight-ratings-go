@@ -306,12 +306,13 @@ ON CONFLICT (flashlight_id, battery_type_id) DO UPDATE
     notes = EXCLUDED.notes;
 
 -- Step 6: Upsert affiliate links
+-- Only update identity fields (ASIN, affiliate_url), never is_active.
+-- Stock/availability flags come only from catalog-sync, not CSV import.
 UPDATE affiliate_links al
 SET
   affiliate_url = c.amazon_url,
   asin = c.asin,
   is_primary = TRUE,
-  is_active = c.amazon_purchasable,
   updated_at = NOW()
 FROM cleaned c
 JOIN flashlights f ON f.slug = c.model_slug
@@ -329,7 +330,7 @@ SELECT
   c.amazon_url,
   c.asin,
   TRUE,
-  c.amazon_purchasable,
+  TRUE,  -- Default to active on first insert; sync will update
   NOW()
 FROM cleaned c
 JOIN flashlights f ON f.slug = c.model_slug
