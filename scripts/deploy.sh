@@ -293,6 +293,7 @@ do_deploy() {
   # Tag images with current commit so we can verify they're fresh before running
   CURRENT_COMMIT="$(git rev-parse HEAD)"
   echo "→ Building images (commit: ${CURRENT_COMMIT})..."
+  GIT_COMMIT="${CURRENT_COMMIT}" \
   NEXT_PUBLIC_API_BASE_URL="${API_PUBLIC_URL}" \
   API_BASE_URL="${API_INTERNAL_URL}" \
   NEXT_PUBLIC_AMAZON_TAG="${NEXT_PUBLIC_AMAZON_TAG:-}" \
@@ -305,7 +306,7 @@ do_deploy() {
   # Build tools-profile images separately (catalog-build, rainforest-sync)
   # These are skipped by plain `docker compose build` so a stale image can run
   echo "→ Building tools-profile images..."
-  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT="${CURRENT_COMMIT}" catalog-build rainforest-sync
+  GIT_COMMIT="${CURRENT_COMMIT}" ${COMPOSE} --profile tools build --build-arg GIT_COMMIT="${CURRENT_COMMIT}" catalog-build rainforest-sync
 
   # ── Deploy ───────────────────────────────────────────────────────
   echo "→ Stopping old containers..."
@@ -325,29 +326,47 @@ do_deploy() {
     < db/migrations/0011_multi_merchant_offers.sql
 
   # ── Import catalog ─────────────────────────────────────────────
-  echo "→ Validating catalog-build image age..."
-  # Get image name from docker compose (handles project name variations)
-  catalog_build_image=$(${COMPOSE} config --format json | grep -A10 '"catalog-build"' | grep -o '"image": "[^"]*"' | cut -d'"' -f4 || echo "")
-  if [[ -z "${catalog_build_image}" ]]; then
-    # Fallback: infer from common patterns
-    catalog_build_image=$(docker images --format "{{.Repository}}:{{.Tag}}" | grep -E '(flashlight.*catalog-build|catalog-build)' | head -1 || echo "")
-  fi
+  echo "→ Validating catalog-build and rainforest-sync image freshness..."
   
-  if [[ -n "${catalog_build_image}" ]]; then
-    catalog_build_commit=$(docker inspect "${catalog_build_image}" 2>/dev/null | grep -o '"git.commit": "[^"]*"' | head -1 | cut -d'"' -f4 || echo "")
-    if [[ -n "${catalog_build_commit}" ]] && [[ "${catalog_build_commit}" != "unknown" ]]; then
-      if ! git merge-base --is-ancestor "${catalog_build_commit}" "${CURRENT_COMMIT}" 2>/dev/null; then
-        echo "ERROR: catalog-build image (${catalog_build_commit}) is older than current commit (${CURRENT_COMMIT})"
-        echo "  Rebuild with:  ${COMPOSE} --profile tools build catalog-build"
-        exit 1
-      fi
-      echo "  ✓ catalog-build image is current (${catalog_build_commit})"
-    else
-      echo "  ⚠ WARNING: catalog-build image has no commit label (may be stale)"
-    fi
-  else
-    echo "  ⚠ WARNING: Could not find catalog-build image to validate"
+  # Get image IDs for tools-profile services we just built
+  catalog_build_image=$(${COMPOSE} --profile tools images -q catalog-build 2>/dev/null | head -1)
+  rainforest_sync_image=$(${COMPOSE} --profile tools images -q rainforest-sync 2>/dev/null | head -1)
+  
+  # Validate catalog-build
+  if [[ -z "${catalog_build_image}" ]]; then
+    echo "ERROR: catalog-build image not found. Build it first:  ${COMPOSE} --profile tools build catalog-build"
+    exit 1
   fi
+  catalog_build_commit=$(docker inspect -f '{{index .Config.Labels "git.commit"}}' "${catalog_build_image}" 2>/dev/null || echo "")
+  if [[ -z "${catalog_build_commit}" ]] || [[ "${catalog_build_commit}" == "<no value>" ]] || [[ "${catalog_build_commit}" == "unknown" ]]; then
+    echo "ERROR: catalog-build image has no git.commit label (stale build)"
+    echo "  Rebuild with:  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT=\"\$(git rev-parse HEAD)\" catalog-build"
+    exit 1
+  fi
+  if [[ "${catalog_build_commit}" != "${CURRENT_COMMIT}" ]]; then
+    echo "ERROR: catalog-build image (${catalog_build_commit}) does not match current commit (${CURRENT_COMMIT})"
+    echo "  Rebuild with:  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT=\"${CURRENT_COMMIT}\" catalog-build"
+    exit 1
+  fi
+  echo "  ✓ catalog-build image is current (${catalog_build_commit})"
+  
+  # Validate rainforest-sync
+  if [[ -z "${rainforest_sync_image}" ]]; then
+    echo "ERROR: rainforest-sync image not found. Build it first:  ${COMPOSE} --profile tools build rainforest-sync"
+    exit 1
+  fi
+  rainforest_sync_commit=$(docker inspect -f '{{index .Config.Labels "git.commit"}}' "${rainforest_sync_image}" 2>/dev/null || echo "")
+  if [[ -z "${rainforest_sync_commit}" ]] || [[ "${rainforest_sync_commit}" == "<no value>" ]] || [[ "${rainforest_sync_commit}" == "unknown" ]]; then
+    echo "ERROR: rainforest-sync image has no git.commit label (stale build)"
+    echo "  Rebuild with:  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT=\"\$(git rev-parse HEAD)\" rainforest-sync"
+    exit 1
+  fi
+  if [[ "${rainforest_sync_commit}" != "${CURRENT_COMMIT}" ]]; then
+    echo "ERROR: rainforest-sync image (${rainforest_sync_commit}) does not match current commit (${CURRENT_COMMIT})"
+    echo "  Rebuild with:  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT=\"${CURRENT_COMMIT}\" rainforest-sync"
+    exit 1
+  fi
+  echo "  ✓ rainforest-sync image is current (${rainforest_sync_commit})"
 
   echo "→ Building YAML catalog into database..."
   ${COMPOSE} run --rm catalog-build
@@ -364,9 +383,9 @@ do_deploy() {
   # above, when the build container had no network path to the api
   # container — every fetch failed and our prerenders got baked with
   # empty data (catch-fallback). Now that the api is up AND the db has
-  # been populated by catalog-build + worker, re-run the build *inside*
-  # the running web container, where it can reach `http://api:8080` on
-  # the compose network, then restart Next to load the new .next/.
+  # been populated by catalog-build + worker, re-run the build in a
+  # separate container where it can reach `http://api:8080` on the
+  # compose network. Only replace .next in the live server on success.
   # Without this, ISR-cached pages (/reviews, /brands, the homepage
   # CategoryStrips, etc.) stay empty until their 1-hour revalidate
   # window finally fires. Costs ~30-60s of extra deploy time.
@@ -379,18 +398,36 @@ do_deploy() {
   done
   [ "$n" -ge 2 ] || { echo "ERROR: API has <2 scored products after 60s; aborting before strict rebuild"; exit 1; }
   
-  echo "→ Re-prerendering web with live api data (strict compare pairs check enabled)..."
-  # Clean .next directory to prevent ENOTEMPTY errors during rebuild
-  if ! ${COMPOSE} exec -T web rm -rf /app/.next; then
-    echo "WARNING: Failed to clean .next directory, proceeding anyway..."
-  fi
-  if ${COMPOSE} exec -T -e REQUIRE_COMPARE_PAIRS=1 web npm run build; then
-    echo "→ Restarting web to pick up fresh prerenders..."
-    ${COMPOSE} restart web
+  echo "→ Re-prerendering web with live api data in temporary container (strict compare pairs check enabled)..."
+  # Create a temporary volume to hold the new build output
+  BUILD_VOLUME="flashlight-web-build-tmp-$$"
+  docker volume create "${BUILD_VOLUME}" >/dev/null
+  
+  # Run build in one-off container on the compose network, mounting volume to capture .next
+  # On success, the new .next is in the volume; on failure, live site keeps serving old .next
+  if ${COMPOSE} run --rm --no-deps \
+      --volume "${BUILD_VOLUME}:/tmp/build-output" \
+      -e REQUIRE_COMPARE_PAIRS=1 \
+      web sh -c "npm run build && cp -a /app/.next /tmp/build-output/"; then
+    
+    echo "→ Build succeeded, replacing .next in running web container..."
+    # Stop web to safely replace .next (Next.js server holds file handles)
+    ${COMPOSE} stop web
+    
+    # Copy new .next from volume to running container via temporary helper
+    docker run --rm \
+      --volumes-from flashlight-web \
+      --volume "${BUILD_VOLUME}:/tmp/build-output:ro" \
+      alpine:3.20 sh -c "rm -rf /app/.next && cp -a /tmp/build-output/.next /app/"
+    
+    # Restart web to serve new prerenders
+    ${COMPOSE} start web
+    docker volume rm "${BUILD_VOLUME}" >/dev/null
+    echo "  ✓ Web restarted with fresh prerenders"
   else
-    echo "ERROR: Strict rebuild failed; restoring working web container..."
-    ${COMPOSE} up -d --force-recreate web
-    echo "ERROR: Web rebuild with REQUIRE_COMPARE_PAIRS=1 failed. Site remains up with stale data."
+    echo "ERROR: Strict rebuild failed. Live web container continues serving old prerenders."
+    docker volume rm "${BUILD_VOLUME}" 2>/dev/null || true
+    echo "  Site remains up with stale prerender data. Manual intervention required."
     exit 1
   fi
   sleep 5
