@@ -148,6 +148,7 @@ ${COMPOSE} --profile tools run --rm \
   -e SYNC_OFFSET="${SYNC_OFFSET}" \
   -e SYNC_SOURCE="${SYNC_SOURCE:-auto}" \
   -e SYNC_RATINGS_SOURCE="${SYNC_RATINGS_SOURCE:-off}" \
+  -e SYNC_MANUAL_BUDGET="${SYNC_MANUAL_BUDGET:-0}" \
   rainforest-sync \
   -mode="${SYNC_MODE}" \
   -delay="${SYNC_DELAY}" \

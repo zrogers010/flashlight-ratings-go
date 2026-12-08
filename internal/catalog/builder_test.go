@@ -295,3 +295,119 @@ func TestCatalogBuild_NewProductGetsSnapshot(t *testing.T) {
 	_, _ = db.ExecContext(ctx, `DELETE FROM affiliate_links WHERE asin = $1`, testASIN)
 	_, _ = db.ExecContext(ctx, `DELETE FROM flashlights WHERE id = $1`, flashlightID)
 }
+
+// TestCatalogBuild_PreservesIsActive verifies that catalog-build does NOT overwrite
+// is_active on existing affiliate_links. This is critical because catalog-sync sets
+// is_active=FALSE for unavailable products, and catalog-build (run on deploy) must
+// not re-enable those links.
+func TestCatalogBuild_PreservesIsActive(t *testing.T) {
+	db := getTestDB(t)
+	defer db.Close()
+
+	ctx := context.Background()
+
+	// Find a product with an inactive affiliate link
+	var flashlightID int64
+	var slug, asin string
+	err := db.QueryRowContext(ctx, `
+		SELECT f.id, f.slug, al.asin
+		FROM flashlights f
+		JOIN affiliate_links al ON al.flashlight_id = f.id
+		WHERE f.is_active = TRUE
+		  AND al.provider = 'amazon'
+		  AND al.region_code = 'US'
+		  AND al.is_primary = TRUE
+		  AND al.is_active = FALSE
+		LIMIT 1
+	`).Scan(&flashlightID, &slug, &asin)
+
+	if err == sql.ErrNoRows {
+		// No inactive links found - create one for testing
+		t.Log("No inactive links found, creating test data...")
+		
+		// Find any active product
+		err = db.QueryRowContext(ctx, `
+			SELECT f.id, f.slug, al.asin
+			FROM flashlights f
+			JOIN affiliate_links al ON al.flashlight_id = f.id
+			WHERE f.is_active = TRUE
+			  AND al.provider = 'amazon'
+			  AND al.region_code = 'US'
+			  AND al.is_primary = TRUE
+			LIMIT 1
+		`).Scan(&flashlightID, &slug, &asin)
+		
+		if err != nil {
+			t.Skip("no products with affiliate links found in test database")
+		}
+		
+		// Mark it inactive
+		_, err = db.ExecContext(ctx, `
+			UPDATE affiliate_links
+			SET is_active = FALSE
+			WHERE flashlight_id = $1 AND provider = 'amazon' AND region_code = 'US' AND is_primary = TRUE
+		`, flashlightID)
+		if err != nil {
+			t.Fatalf("failed to create test inactive link: %v", err)
+		}
+	} else if err != nil {
+		t.Fatalf("failed to query inactive link: %v", err)
+	}
+
+	t.Logf("Testing with product: slug=%s, asin=%s, is_active=FALSE", slug, asin)
+
+	// Run catalog-build with this product (which should update ASIN but NOT is_active)
+	builder := NewBuilder(db, "test-tag-20")
+	catalog := &Catalog{
+		Products: []Product{
+			{
+				Brand:     "Test Brand",
+				BrandSlug: "test-brand",
+				Name:      "Test Product",
+				Slug:      slug,
+				ASIN:      asin,
+				PriceUSD:  99.99,
+				Specs: Specs{
+					MaxLumens:          1000,
+					HasStrobe:          boolPtr(false),
+					HasMemoryMode:      boolPtr(false),
+					HasLockout:         boolPtr(false),
+					HasMoonlightMode:   boolPtr(false),
+					HasMagneticTailcap: boolPtr(false),
+					HasPocketClip:      boolPtr(false),
+				},
+			},
+		},
+	}
+
+	if _, err := builder.Build(ctx, catalog); err != nil {
+		t.Fatalf("catalog build failed: %v", err)
+	}
+
+	// Verify is_active is still FALSE
+	var isActive bool
+	var updatedASIN string
+	err = db.QueryRowContext(ctx, `
+		SELECT is_active, asin
+		FROM affiliate_links
+		WHERE flashlight_id = $1 AND provider = 'amazon' AND region_code = 'US' AND is_primary = TRUE
+	`, flashlightID).Scan(&isActive, &updatedASIN)
+
+	if err != nil {
+		t.Fatalf("failed to query affiliate link after build: %v", err)
+	}
+
+	// is_active should still be FALSE (catalog-build must not overwrite it)
+	if isActive {
+		t.Errorf("catalog-build incorrectly set is_active=TRUE for inactive link (flashlight_id=%d, slug=%s, asin=%s)",
+			flashlightID, slug, asin)
+		t.Error("CRITICAL: This would re-enable links that catalog-sync disabled on purpose")
+	}
+
+	// ASIN should be updated correctly
+	if updatedASIN != asin {
+		t.Errorf("ASIN not updated correctly: expected %s, got %s", asin, updatedASIN)
+	}
+
+	t.Logf("✓ catalog-build preserved is_active=FALSE for flashlight_id=%d", flashlightID)
+}

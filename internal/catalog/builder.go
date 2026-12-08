@@ -322,6 +322,9 @@ func (b *Builder) replaceMedia(ctx context.Context, tx *sql.Tx, fID int64, p Pro
 func (b *Builder) upsertAffiliateLink(ctx context.Context, tx *sql.Tx, fID int64, p Product) error {
 	affiliateURL := fmt.Sprintf("https://www.amazon.com/dp/%s?tag=%s", p.ASIN, b.partnerTag)
 
+	// Only update identity fields (ASIN, affiliate_url), never is_active or in_stock.
+	// Stock/availability flags come exclusively from catalog-sync, not catalog-build.
+	// New links default to is_active=TRUE; existing links preserve their current is_active state.
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO affiliate_links (flashlight_id, provider, region_code, affiliate_url, asin, is_primary, is_active, updated_at)
 		VALUES ($1, 'amazon', 'US', $2, $3, TRUE, TRUE, NOW())
@@ -329,14 +332,13 @@ func (b *Builder) upsertAffiliateLink(ctx context.Context, tx *sql.Tx, fID int64
 		DO UPDATE SET
 			affiliate_url = EXCLUDED.affiliate_url,
 			asin = EXCLUDED.asin,
-			is_active = TRUE,
 			updated_at = NOW()
 	`, fID, affiliateURL, p.ASIN)
 	if err != nil {
 		// Fallback: try update then insert
 		res, err2 := tx.ExecContext(ctx, `
 			UPDATE affiliate_links
-			SET affiliate_url = $3, asin = $4, is_active = TRUE, updated_at = NOW()
+			SET affiliate_url = $3, asin = $4, updated_at = NOW()
 			WHERE flashlight_id = $1 AND provider = 'amazon' AND region_code = 'US' AND is_primary = TRUE
 		`, fID, "amazon", affiliateURL, p.ASIN)
 		if err2 != nil {

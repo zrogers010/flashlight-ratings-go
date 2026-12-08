@@ -318,8 +318,10 @@ export default async function BreakdownArticlePage({
   const inStock = data.in_stock !== undefined && data.in_stock !== null ? data.in_stock : data.amazon_in_stock;
   const primaryUnavailable = !data.amazon_url || inStock === false;
   
-  // Extract successor note from description (e.g. "Now sold as the TC20 V3.")
-  const successorNote = data.description?.match(/Now sold as the [^.]+\./)?.[0] || null;
+  // Extract successor note from description (e.g. "Now sold as the TC20 V3." or "Now sold as the Tool AA 3.0.")
+  // Match "Now sold as the X." where X can contain internal periods (like version numbers)
+  // Stop at a period followed by space/end-of-string (sentence-ending period)
+  const successorNote = data.description?.match(/Now sold as the (?:(?!\.\s|\.$).)+\./)?.[0] || null;
 
   return (
     <article className="grid review-article">
