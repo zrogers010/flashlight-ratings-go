@@ -290,7 +290,9 @@ do_deploy() {
   echo ""
 
   # ── Build ────────────────────────────────────────────────────────
-  echo "→ Building images..."
+  # Tag images with current commit so we can verify they're fresh before running
+  CURRENT_COMMIT="$(git rev-parse HEAD)"
+  echo "→ Building images (commit: ${CURRENT_COMMIT})..."
   NEXT_PUBLIC_API_BASE_URL="${API_PUBLIC_URL}" \
   API_BASE_URL="${API_INTERNAL_URL}" \
   NEXT_PUBLIC_AMAZON_TAG="${NEXT_PUBLIC_AMAZON_TAG:-}" \
@@ -298,7 +300,12 @@ do_deploy() {
   NEXT_PUBLIC_AWIN_OLIGHT_MERCHANT_ID="${NEXT_PUBLIC_AWIN_OLIGHT_MERCHANT_ID:-}" \
   NEXT_PUBLIC_AVANTLINK_WEBSITE_ID="${NEXT_PUBLIC_AVANTLINK_WEBSITE_ID:-}" \
   NEXT_PUBLIC_AVANTLINK_FENIX_MERCHANT_ID="${NEXT_PUBLIC_AVANTLINK_FENIX_MERCHANT_ID:-}" \
-  ${COMPOSE} build
+  ${COMPOSE} build --build-arg GIT_COMMIT="${CURRENT_COMMIT}"
+
+  # Build tools-profile images separately (catalog-build, rainforest-sync)
+  # These are skipped by plain `docker compose build` so a stale image can run
+  echo "→ Building tools-profile images..."
+  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT="${CURRENT_COMMIT}" catalog-build rainforest-sync
 
   # ── Deploy ───────────────────────────────────────────────────────
   echo "→ Stopping old containers..."
@@ -318,6 +325,30 @@ do_deploy() {
     < db/migrations/0011_multi_merchant_offers.sql
 
   # ── Import catalog ─────────────────────────────────────────────
+  echo "→ Validating catalog-build image age..."
+  # Get image name from docker compose (handles project name variations)
+  catalog_build_image=$(${COMPOSE} config --format json | grep -A10 '"catalog-build"' | grep -o '"image": "[^"]*"' | cut -d'"' -f4 || echo "")
+  if [[ -z "${catalog_build_image}" ]]; then
+    # Fallback: infer from common patterns
+    catalog_build_image=$(docker images --format "{{.Repository}}:{{.Tag}}" | grep -E '(flashlight.*catalog-build|catalog-build)' | head -1 || echo "")
+  fi
+  
+  if [[ -n "${catalog_build_image}" ]]; then
+    catalog_build_commit=$(docker inspect "${catalog_build_image}" 2>/dev/null | grep -o '"git.commit": "[^"]*"' | head -1 | cut -d'"' -f4 || echo "")
+    if [[ -n "${catalog_build_commit}" ]] && [[ "${catalog_build_commit}" != "unknown" ]]; then
+      if ! git merge-base --is-ancestor "${catalog_build_commit}" "${CURRENT_COMMIT}" 2>/dev/null; then
+        echo "ERROR: catalog-build image (${catalog_build_commit}) is older than current commit (${CURRENT_COMMIT})"
+        echo "  Rebuild with:  ${COMPOSE} --profile tools build catalog-build"
+        exit 1
+      fi
+      echo "  ✓ catalog-build image is current (${catalog_build_commit})"
+    else
+      echo "  ⚠ WARNING: catalog-build image has no commit label (may be stale)"
+    fi
+  else
+    echo "  ⚠ WARNING: Could not find catalog-build image to validate"
+  fi
+
   echo "→ Building YAML catalog into database..."
   ${COMPOSE} run --rm catalog-build
 
@@ -349,6 +380,10 @@ do_deploy() {
   [ "$n" -ge 2 ] || { echo "ERROR: API has <2 scored products after 60s; aborting before strict rebuild"; exit 1; }
   
   echo "→ Re-prerendering web with live api data (strict compare pairs check enabled)..."
+  # Clean .next directory to prevent ENOTEMPTY errors during rebuild
+  if ! ${COMPOSE} exec -T web rm -rf /app/.next; then
+    echo "WARNING: Failed to clean .next directory, proceeding anyway..."
+  fi
   if ${COMPOSE} exec -T -e REQUIRE_COMPARE_PAIRS=1 web npm run build; then
     echo "→ Restarting web to pick up fresh prerenders..."
     ${COMPOSE} restart web

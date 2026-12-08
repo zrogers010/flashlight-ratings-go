@@ -345,6 +345,7 @@ WHERE c.amazon_url IS NOT NULL
   );
 
 -- Step 7: Price snapshots
+-- Duplicate guard: prevent reruns from inserting duplicate snapshots
 INSERT INTO flashlight_price_snapshots (flashlight_id, source, source_sku, currency_code, price, in_stock, captured_at)
 SELECT
   f.id,
@@ -356,7 +357,15 @@ SELECT
   COALESCE(c.amazon_availability_checked_at, NOW())
 FROM cleaned c
 JOIN flashlights f ON f.slug = c.model_slug
-WHERE c.current_price_usd IS NOT NULL;
+WHERE c.current_price_usd IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM flashlight_price_snapshots fps
+    WHERE fps.flashlight_id = f.id
+      AND fps.source = 'amazon'
+      AND fps.source_sku = c.asin
+      AND DATE(fps.captured_at) = DATE(COALESCE(c.amazon_availability_checked_at, NOW()))
+  );
 
 -- Step 8: Amazon product snapshots
 INSERT INTO amazon_product_snapshots (
