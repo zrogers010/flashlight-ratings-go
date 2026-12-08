@@ -405,7 +405,30 @@ do_deploy() {
   
   REBUILD_CONTAINER="flashlight-web-rebuild-$$"
   REBUILD_IMAGE="flashlight-ratings-web:prerendered-${CURRENT_COMMIT}"
-  CURRENT_WEB_IMAGE=$(docker inspect flashlight-web --format '{{.Image}}' 2>/dev/null || echo "")
+  
+  # Get the actual running web container's image name (compose web service has no image: key)
+  WEB_SERVICE_IMAGE=$(docker inspect flashlight-web -f '{{.Config.Image}}' 2>/dev/null) || true
+  if [[ -z "${WEB_SERVICE_IMAGE}" ]]; then
+    echo "ERROR: Cannot determine web service image name from running container"
+    exit 1
+  fi
+  echo "  Current web image: ${WEB_SERVICE_IMAGE}"
+  
+  # Get current web container's image ID for rollback
+  CURRENT_WEB_IMAGE_ID=$(docker inspect flashlight-web -f '{{.Image}}' 2>/dev/null) || true
+  
+  # Extract original CMD and ENTRYPOINT from current web image (must preserve these)
+  # `compose run web npm run build` records Cmd=[npm run build], which would cause
+  # the swapped container to rebuild and exit. We must restore the original CMD.
+  ORIGINAL_CMD=$(docker image inspect "${WEB_SERVICE_IMAGE}" -f '{{json .Config.Cmd}}' 2>/dev/null) || true
+  ORIGINAL_ENTRYPOINT=$(docker image inspect "${WEB_SERVICE_IMAGE}" -f '{{json .Config.Entrypoint}}' 2>/dev/null) || true
+  if [[ -z "${ORIGINAL_CMD}" ]] || [[ "${ORIGINAL_CMD}" == "null" ]]; then
+    echo "ERROR: Cannot extract original CMD from ${WEB_SERVICE_IMAGE}"
+    exit 1
+  fi
+  
+  # Trap to always clean up rebuild container
+  trap 'docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true' EXIT
   
   # Clean up any stale rebuild container from a previous failed attempt
   docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true
@@ -415,40 +438,88 @@ do_deploy() {
       -e REQUIRE_COMPARE_PAIRS=1 \
       web npm run build; then
     
-    echo "→ Build succeeded, committing to image ${REBUILD_IMAGE}..."
-    docker commit "${REBUILD_CONTAINER}" "${REBUILD_IMAGE}" >/dev/null
+    echo "→ Build succeeded, committing to image ${REBUILD_IMAGE} with original CMD/ENTRYPOINT..."
+    # Commit with explicit --change to restore original CMD and ENTRYPOINT
+    COMMIT_ARGS=()
+    if [[ -n "${ORIGINAL_ENTRYPOINT}" ]] && [[ "${ORIGINAL_ENTRYPOINT}" != "null" ]]; then
+      COMMIT_ARGS+=(--change "ENTRYPOINT ${ORIGINAL_ENTRYPOINT}")
+    fi
+    COMMIT_ARGS+=(--change "CMD ${ORIGINAL_CMD}")
     
-    # Get the web service's current image name from compose
-    WEB_SERVICE_IMAGE=$(${COMPOSE} config --format json | grep -A5 '"web"' | grep -o '"image": "[^"]*"' | cut -d'"' -f4 || echo "flashlight-ratings-go-web")
+    docker commit "${COMMIT_ARGS[@]}" "${REBUILD_CONTAINER}" "${REBUILD_IMAGE}" >/dev/null
+    
+    # Verify committed image has correct CMD and ENTRYPOINT before swapping
+    COMMITTED_CMD=$(docker image inspect "${REBUILD_IMAGE}" -f '{{json .Config.Cmd}}' 2>/dev/null) || true
+    COMMITTED_ENTRYPOINT=$(docker image inspect "${REBUILD_IMAGE}" -f '{{json .Config.Entrypoint}}' 2>/dev/null) || true
+    if [[ "${COMMITTED_CMD}" != "${ORIGINAL_CMD}" ]]; then
+      echo "ERROR: Committed image CMD (${COMMITTED_CMD}) != original (${ORIGINAL_CMD})"
+      echo "  Aborting swap to prevent container exit loop"
+      exit 1
+    fi
+    if [[ -n "${ORIGINAL_ENTRYPOINT}" ]] && [[ "${ORIGINAL_ENTRYPOINT}" != "null" ]]; then
+      if [[ "${COMMITTED_ENTRYPOINT}" != "${ORIGINAL_ENTRYPOINT}" ]]; then
+        echo "ERROR: Committed image ENTRYPOINT (${COMMITTED_ENTRYPOINT}) != original (${ORIGINAL_ENTRYPOINT})"
+        echo "  Aborting swap to prevent startup failure"
+        exit 1
+      fi
+    fi
+    echo "  ✓ Committed image CMD and ENTRYPOINT verified"
+    
+    # Get committed image ID for health check verification
+    COMMITTED_IMAGE_ID=$(docker image inspect "${REBUILD_IMAGE}" -f '{{.Id}}' 2>/dev/null) || true
     
     echo "→ Retagging ${REBUILD_IMAGE} as ${WEB_SERVICE_IMAGE}..."
     docker tag "${REBUILD_IMAGE}" "${WEB_SERVICE_IMAGE}"
     
     echo "→ Restarting web service with new image (no rebuild)..."
     ${COMPOSE} up -d --no-build web
-    sleep 5
     
-    # Health check: verify web serves data
-    echo "→ Health checking web container..."
-    if curl -sf http://localhost:3000/ >/dev/null && \
-       ! curl -sf http://localhost:3000/ | grep -q "No flashlights match"; then
+    # Health check with retries (~30s): verify web serves data and uses new image
+    echo "→ Health checking web container (retrying up to 30s)..."
+    health_ok=false
+    for i in $(seq 1 15); do
+      sleep 2
+      # Check 1: HTTP 200
+      if ! curl -sf -o /dev/null -w "%{http_code}" http://localhost:3000/ | grep -q "^200$"; then
+        continue
+      fi
+      # Check 2: Page contains data (not "No flashlights match")
+      page_content=$(curl -sf http://localhost:3000/ 2>/dev/null) || true
+      if echo "${page_content}" | grep -q "No flashlights match"; then
+        continue
+      fi
+      # Check 3: New container uses committed image
+      new_web_image_id=$(docker inspect flashlight-web -f '{{.Image}}' 2>/dev/null) || true
+      if [[ "${new_web_image_id}" != "${COMMITTED_IMAGE_ID}" ]]; then
+        echo "  ⚠ Attempt $i: container image ID mismatch (${new_web_image_id} != ${COMMITTED_IMAGE_ID})"
+        continue
+      fi
+      # All checks passed
+      health_ok=true
+      break
+    done
+    
+    if [[ "${health_ok}" == "true" ]]; then
       echo "  ✓ Web health check passed — serving fresh prerenders"
-      docker rm -f "${REBUILD_CONTAINER}" >/dev/null
     else
-      echo "  ✗ Health check failed — rolling back to previous image"
-      if [[ -n "${CURRENT_WEB_IMAGE}" ]]; then
-        docker tag "${CURRENT_WEB_IMAGE}" "${WEB_SERVICE_IMAGE}"
+      echo "  ✗ Health check failed after 30s — rolling back to previous image"
+      if [[ -n "${CURRENT_WEB_IMAGE_ID}" ]]; then
+        docker tag "${CURRENT_WEB_IMAGE_ID}" "${WEB_SERVICE_IMAGE}"
         ${COMPOSE} up -d --no-build web
         sleep 3
-        echo "  ✓ Rolled back to previous image"
+        # Verify rollback
+        rolled_back_id=$(docker inspect flashlight-web -f '{{.Image}}' 2>/dev/null) || true
+        if [[ "${rolled_back_id}" == "${CURRENT_WEB_IMAGE_ID}" ]]; then
+          echo "  ✓ Rolled back to previous image (verified)"
+        else
+          echo "  ⚠ Rollback uncertain (image ID check inconclusive)"
+        fi
       fi
-      docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true
       echo "ERROR: Web rebuild health check failed after swap. Rollback attempted."
       exit 1
     fi
   else
     echo "ERROR: Strict rebuild failed. Live web container unchanged."
-    docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true
     echo "  Site remains up with stale prerender data. Manual intervention required."
     exit 1
   fi
