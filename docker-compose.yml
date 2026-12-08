@@ -63,6 +63,7 @@ services:
       dockerfile: Dockerfile.api
       args:
         TARGET: catalog-build
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: flashlight-catalog-build
     depends_on:
       db:
@@ -98,6 +99,7 @@ services:
       dockerfile: Dockerfile.api
       args:
         TARGET: rainforest-sync
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: flashlight-rainforest-sync
     user: root
     environment:

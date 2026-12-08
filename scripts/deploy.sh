@@ -290,7 +290,10 @@ do_deploy() {
   echo ""
 
   # ── Build ────────────────────────────────────────────────────────
-  echo "→ Building images..."
+  # Tag images with current commit so we can verify they're fresh before running
+  CURRENT_COMMIT="$(git rev-parse HEAD)"
+  echo "→ Building images (commit: ${CURRENT_COMMIT})..."
+  GIT_COMMIT="${CURRENT_COMMIT}" \
   NEXT_PUBLIC_API_BASE_URL="${API_PUBLIC_URL}" \
   API_BASE_URL="${API_INTERNAL_URL}" \
   NEXT_PUBLIC_AMAZON_TAG="${NEXT_PUBLIC_AMAZON_TAG:-}" \
@@ -298,7 +301,12 @@ do_deploy() {
   NEXT_PUBLIC_AWIN_OLIGHT_MERCHANT_ID="${NEXT_PUBLIC_AWIN_OLIGHT_MERCHANT_ID:-}" \
   NEXT_PUBLIC_AVANTLINK_WEBSITE_ID="${NEXT_PUBLIC_AVANTLINK_WEBSITE_ID:-}" \
   NEXT_PUBLIC_AVANTLINK_FENIX_MERCHANT_ID="${NEXT_PUBLIC_AVANTLINK_FENIX_MERCHANT_ID:-}" \
-  ${COMPOSE} build
+  ${COMPOSE} build --build-arg GIT_COMMIT="${CURRENT_COMMIT}"
+
+  # Build tools-profile images separately (catalog-build, rainforest-sync)
+  # These are skipped by plain `docker compose build` so a stale image can run
+  echo "→ Building tools-profile images..."
+  GIT_COMMIT="${CURRENT_COMMIT}" ${COMPOSE} --profile tools build --build-arg GIT_COMMIT="${CURRENT_COMMIT}" catalog-build rainforest-sync
 
   # ── Deploy ───────────────────────────────────────────────────────
   echo "→ Stopping old containers..."
@@ -318,6 +326,48 @@ do_deploy() {
     < db/migrations/0011_multi_merchant_offers.sql
 
   # ── Import catalog ─────────────────────────────────────────────
+  echo "→ Validating catalog-build and rainforest-sync image freshness..."
+  
+  # Get image IDs for tools-profile services we just built
+  catalog_build_image=$(${COMPOSE} --profile tools images -q catalog-build 2>/dev/null | head -1)
+  rainforest_sync_image=$(${COMPOSE} --profile tools images -q rainforest-sync 2>/dev/null | head -1)
+  
+  # Validate catalog-build
+  if [[ -z "${catalog_build_image}" ]]; then
+    echo "ERROR: catalog-build image not found. Build it first:  ${COMPOSE} --profile tools build catalog-build"
+    exit 1
+  fi
+  catalog_build_commit=$(docker inspect -f '{{index .Config.Labels "git.commit"}}' "${catalog_build_image}" 2>/dev/null || echo "")
+  if [[ -z "${catalog_build_commit}" ]] || [[ "${catalog_build_commit}" == "<no value>" ]] || [[ "${catalog_build_commit}" == "unknown" ]]; then
+    echo "ERROR: catalog-build image has no git.commit label (stale build)"
+    echo "  Rebuild with:  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT=\"\$(git rev-parse HEAD)\" catalog-build"
+    exit 1
+  fi
+  if [[ "${catalog_build_commit}" != "${CURRENT_COMMIT}" ]]; then
+    echo "ERROR: catalog-build image (${catalog_build_commit}) does not match current commit (${CURRENT_COMMIT})"
+    echo "  Rebuild with:  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT=\"${CURRENT_COMMIT}\" catalog-build"
+    exit 1
+  fi
+  echo "  ✓ catalog-build image is current (${catalog_build_commit})"
+  
+  # Validate rainforest-sync
+  if [[ -z "${rainforest_sync_image}" ]]; then
+    echo "ERROR: rainforest-sync image not found. Build it first:  ${COMPOSE} --profile tools build rainforest-sync"
+    exit 1
+  fi
+  rainforest_sync_commit=$(docker inspect -f '{{index .Config.Labels "git.commit"}}' "${rainforest_sync_image}" 2>/dev/null || echo "")
+  if [[ -z "${rainforest_sync_commit}" ]] || [[ "${rainforest_sync_commit}" == "<no value>" ]] || [[ "${rainforest_sync_commit}" == "unknown" ]]; then
+    echo "ERROR: rainforest-sync image has no git.commit label (stale build)"
+    echo "  Rebuild with:  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT=\"\$(git rev-parse HEAD)\" rainforest-sync"
+    exit 1
+  fi
+  if [[ "${rainforest_sync_commit}" != "${CURRENT_COMMIT}" ]]; then
+    echo "ERROR: rainforest-sync image (${rainforest_sync_commit}) does not match current commit (${CURRENT_COMMIT})"
+    echo "  Rebuild with:  ${COMPOSE} --profile tools build --build-arg GIT_COMMIT=\"${CURRENT_COMMIT}\" rainforest-sync"
+    exit 1
+  fi
+  echo "  ✓ rainforest-sync image is current (${rainforest_sync_commit})"
+
   echo "→ Building YAML catalog into database..."
   ${COMPOSE} run --rm catalog-build
 
@@ -333,9 +383,9 @@ do_deploy() {
   # above, when the build container had no network path to the api
   # container — every fetch failed and our prerenders got baked with
   # empty data (catch-fallback). Now that the api is up AND the db has
-  # been populated by catalog-build + worker, re-run the build *inside*
-  # the running web container, where it can reach `http://api:8080` on
-  # the compose network, then restart Next to load the new .next/.
+  # been populated by catalog-build + worker, re-run the build in a
+  # separate container where it can reach `http://api:8080` on the
+  # compose network. Only replace .next in the live server on success.
   # Without this, ISR-cached pages (/reviews, /brands, the homepage
   # CategoryStrips, etc.) stay empty until their 1-hour revalidate
   # window finally fires. Costs ~30-60s of extra deploy time.
@@ -348,14 +398,129 @@ do_deploy() {
   done
   [ "$n" -ge 2 ] || { echo "ERROR: API has <2 scored products after 60s; aborting before strict rebuild"; exit 1; }
   
-  echo "→ Re-prerendering web with live api data (strict compare pairs check enabled)..."
-  if ${COMPOSE} exec -T -e REQUIRE_COMPARE_PAIRS=1 web npm run build; then
-    echo "→ Restarting web to pick up fresh prerenders..."
-    ${COMPOSE} restart web
+  echo "→ Re-prerendering web with live api data in temporary container (strict compare pairs check enabled)..."
+  # Run build in named one-off container. If successful, commit it to a new image and swap.
+  # This works in prod where containers have no volumes: the committed image contains the
+  # fresh .next, and we atomically replace the running container with one from that image.
+  
+  REBUILD_CONTAINER="flashlight-web-rebuild-$$"
+  REBUILD_IMAGE="flashlight-ratings-web:prerendered-${CURRENT_COMMIT}"
+  
+  # Get the actual running web container's image name (compose web service has no image: key)
+  WEB_SERVICE_IMAGE=$(docker inspect flashlight-web -f '{{.Config.Image}}' 2>/dev/null) || true
+  if [[ -z "${WEB_SERVICE_IMAGE}" ]]; then
+    echo "ERROR: Cannot determine web service image name from running container"
+    exit 1
+  fi
+  echo "  Current web image: ${WEB_SERVICE_IMAGE}"
+  
+  # Get current web container's image ID for rollback
+  CURRENT_WEB_IMAGE_ID=$(docker inspect flashlight-web -f '{{.Image}}' 2>/dev/null) || true
+  
+  # Extract original CMD and ENTRYPOINT from current web image (must preserve these)
+  # `compose run web npm run build` records Cmd=[npm run build], which would cause
+  # the swapped container to rebuild and exit. We must restore the original CMD.
+  ORIGINAL_CMD=$(docker image inspect "${WEB_SERVICE_IMAGE}" -f '{{json .Config.Cmd}}' 2>/dev/null) || true
+  ORIGINAL_ENTRYPOINT=$(docker image inspect "${WEB_SERVICE_IMAGE}" -f '{{json .Config.Entrypoint}}' 2>/dev/null) || true
+  if [[ -z "${ORIGINAL_CMD}" ]] || [[ "${ORIGINAL_CMD}" == "null" ]]; then
+    echo "ERROR: Cannot extract original CMD from ${WEB_SERVICE_IMAGE}"
+    exit 1
+  fi
+  
+  # Trap to always clean up rebuild container
+  trap 'docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true' EXIT
+  
+  # Clean up any stale rebuild container from a previous failed attempt
+  docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true
+  
+  echo "→ Running strict build in temporary container ${REBUILD_CONTAINER}..."
+  if ${COMPOSE} run --name "${REBUILD_CONTAINER}" --no-deps \
+      -e REQUIRE_COMPARE_PAIRS=1 \
+      web npm run build; then
+    
+    echo "→ Build succeeded, committing to image ${REBUILD_IMAGE} with original CMD/ENTRYPOINT..."
+    # Commit with explicit --change to restore original CMD and ENTRYPOINT
+    COMMIT_ARGS=()
+    if [[ -n "${ORIGINAL_ENTRYPOINT}" ]] && [[ "${ORIGINAL_ENTRYPOINT}" != "null" ]]; then
+      COMMIT_ARGS+=(--change "ENTRYPOINT ${ORIGINAL_ENTRYPOINT}")
+    fi
+    COMMIT_ARGS+=(--change "CMD ${ORIGINAL_CMD}")
+    
+    docker commit "${COMMIT_ARGS[@]}" "${REBUILD_CONTAINER}" "${REBUILD_IMAGE}" >/dev/null
+    
+    # Verify committed image has correct CMD and ENTRYPOINT before swapping
+    COMMITTED_CMD=$(docker image inspect "${REBUILD_IMAGE}" -f '{{json .Config.Cmd}}' 2>/dev/null) || true
+    COMMITTED_ENTRYPOINT=$(docker image inspect "${REBUILD_IMAGE}" -f '{{json .Config.Entrypoint}}' 2>/dev/null) || true
+    if [[ "${COMMITTED_CMD}" != "${ORIGINAL_CMD}" ]]; then
+      echo "ERROR: Committed image CMD (${COMMITTED_CMD}) != original (${ORIGINAL_CMD})"
+      echo "  Aborting swap to prevent container exit loop"
+      exit 1
+    fi
+    if [[ -n "${ORIGINAL_ENTRYPOINT}" ]] && [[ "${ORIGINAL_ENTRYPOINT}" != "null" ]]; then
+      if [[ "${COMMITTED_ENTRYPOINT}" != "${ORIGINAL_ENTRYPOINT}" ]]; then
+        echo "ERROR: Committed image ENTRYPOINT (${COMMITTED_ENTRYPOINT}) != original (${ORIGINAL_ENTRYPOINT})"
+        echo "  Aborting swap to prevent startup failure"
+        exit 1
+      fi
+    fi
+    echo "  ✓ Committed image CMD and ENTRYPOINT verified"
+    
+    # Get committed image ID for health check verification
+    COMMITTED_IMAGE_ID=$(docker image inspect "${REBUILD_IMAGE}" -f '{{.Id}}' 2>/dev/null) || true
+    
+    echo "→ Retagging ${REBUILD_IMAGE} as ${WEB_SERVICE_IMAGE}..."
+    docker tag "${REBUILD_IMAGE}" "${WEB_SERVICE_IMAGE}"
+    
+    echo "→ Restarting web service with new image (no rebuild)..."
+    ${COMPOSE} up -d --no-build web
+    
+    # Health check with retries (~30s): verify web serves data and uses new image
+    echo "→ Health checking web container (retrying up to 30s)..."
+    health_ok=false
+    for i in $(seq 1 15); do
+      sleep 2
+      # Check 1: HTTP 200
+      if ! curl -sf -o /dev/null -w "%{http_code}" http://localhost:3000/ | grep -q "^200$"; then
+        continue
+      fi
+      # Check 2: Page contains data (not "No flashlights match")
+      page_content=$(curl -sf http://localhost:3000/ 2>/dev/null) || true
+      if echo "${page_content}" | grep -q "No flashlights match"; then
+        continue
+      fi
+      # Check 3: New container uses committed image
+      new_web_image_id=$(docker inspect flashlight-web -f '{{.Image}}' 2>/dev/null) || true
+      if [[ "${new_web_image_id}" != "${COMMITTED_IMAGE_ID}" ]]; then
+        echo "  ⚠ Attempt $i: container image ID mismatch (${new_web_image_id} != ${COMMITTED_IMAGE_ID})"
+        continue
+      fi
+      # All checks passed
+      health_ok=true
+      break
+    done
+    
+    if [[ "${health_ok}" == "true" ]]; then
+      echo "  ✓ Web health check passed — serving fresh prerenders"
+    else
+      echo "  ✗ Health check failed after 30s — rolling back to previous image"
+      if [[ -n "${CURRENT_WEB_IMAGE_ID}" ]]; then
+        docker tag "${CURRENT_WEB_IMAGE_ID}" "${WEB_SERVICE_IMAGE}"
+        ${COMPOSE} up -d --no-build web
+        sleep 3
+        # Verify rollback
+        rolled_back_id=$(docker inspect flashlight-web -f '{{.Image}}' 2>/dev/null) || true
+        if [[ "${rolled_back_id}" == "${CURRENT_WEB_IMAGE_ID}" ]]; then
+          echo "  ✓ Rolled back to previous image (verified)"
+        else
+          echo "  ⚠ Rollback uncertain (image ID check inconclusive)"
+        fi
+      fi
+      echo "ERROR: Web rebuild health check failed after swap. Rollback attempted."
+      exit 1
+    fi
   else
-    echo "ERROR: Strict rebuild failed; restoring working web container..."
-    ${COMPOSE} up -d --force-recreate web
-    echo "ERROR: Web rebuild with REQUIRE_COMPARE_PAIRS=1 failed. Site remains up with stale data."
+    echo "ERROR: Strict rebuild failed. Live web container unchanged."
+    echo "  Site remains up with stale prerender data. Manual intervention required."
     exit 1
   fi
   sleep 5
