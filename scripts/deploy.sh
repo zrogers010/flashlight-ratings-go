@@ -399,34 +399,56 @@ do_deploy() {
   [ "$n" -ge 2 ] || { echo "ERROR: API has <2 scored products after 60s; aborting before strict rebuild"; exit 1; }
   
   echo "→ Re-prerendering web with live api data in temporary container (strict compare pairs check enabled)..."
-  # Create a temporary volume to hold the new build output
-  BUILD_VOLUME="flashlight-web-build-tmp-$$"
-  docker volume create "${BUILD_VOLUME}" >/dev/null
+  # Run build in named one-off container. If successful, commit it to a new image and swap.
+  # This works in prod where containers have no volumes: the committed image contains the
+  # fresh .next, and we atomically replace the running container with one from that image.
   
-  # Run build in one-off container on the compose network, mounting volume to capture .next
-  # On success, the new .next is in the volume; on failure, live site keeps serving old .next
-  if ${COMPOSE} run --rm --no-deps \
-      --volume "${BUILD_VOLUME}:/tmp/build-output" \
+  REBUILD_CONTAINER="flashlight-web-rebuild-$$"
+  REBUILD_IMAGE="flashlight-ratings-web:prerendered-${CURRENT_COMMIT}"
+  CURRENT_WEB_IMAGE=$(docker inspect flashlight-web --format '{{.Image}}' 2>/dev/null || echo "")
+  
+  # Clean up any stale rebuild container from a previous failed attempt
+  docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true
+  
+  echo "→ Running strict build in temporary container ${REBUILD_CONTAINER}..."
+  if ${COMPOSE} run --name "${REBUILD_CONTAINER}" --no-deps \
       -e REQUIRE_COMPARE_PAIRS=1 \
-      web sh -c "npm run build && cp -a /app/.next /tmp/build-output/"; then
+      web npm run build; then
     
-    echo "→ Build succeeded, replacing .next in running web container..."
-    # Stop web to safely replace .next (Next.js server holds file handles)
-    ${COMPOSE} stop web
+    echo "→ Build succeeded, committing to image ${REBUILD_IMAGE}..."
+    docker commit "${REBUILD_CONTAINER}" "${REBUILD_IMAGE}" >/dev/null
     
-    # Copy new .next from volume to running container via temporary helper
-    docker run --rm \
-      --volumes-from flashlight-web \
-      --volume "${BUILD_VOLUME}:/tmp/build-output:ro" \
-      alpine:3.20 sh -c "rm -rf /app/.next && cp -a /tmp/build-output/.next /app/"
+    # Get the web service's current image name from compose
+    WEB_SERVICE_IMAGE=$(${COMPOSE} config --format json | grep -A5 '"web"' | grep -o '"image": "[^"]*"' | cut -d'"' -f4 || echo "flashlight-ratings-go-web")
     
-    # Restart web to serve new prerenders
-    ${COMPOSE} start web
-    docker volume rm "${BUILD_VOLUME}" >/dev/null
-    echo "  ✓ Web restarted with fresh prerenders"
+    echo "→ Retagging ${REBUILD_IMAGE} as ${WEB_SERVICE_IMAGE}..."
+    docker tag "${REBUILD_IMAGE}" "${WEB_SERVICE_IMAGE}"
+    
+    echo "→ Restarting web service with new image (no rebuild)..."
+    ${COMPOSE} up -d --no-build web
+    sleep 5
+    
+    # Health check: verify web serves data
+    echo "→ Health checking web container..."
+    if curl -sf http://localhost:3000/ >/dev/null && \
+       ! curl -sf http://localhost:3000/ | grep -q "No flashlights match"; then
+      echo "  ✓ Web health check passed — serving fresh prerenders"
+      docker rm -f "${REBUILD_CONTAINER}" >/dev/null
+    else
+      echo "  ✗ Health check failed — rolling back to previous image"
+      if [[ -n "${CURRENT_WEB_IMAGE}" ]]; then
+        docker tag "${CURRENT_WEB_IMAGE}" "${WEB_SERVICE_IMAGE}"
+        ${COMPOSE} up -d --no-build web
+        sleep 3
+        echo "  ✓ Rolled back to previous image"
+      fi
+      docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true
+      echo "ERROR: Web rebuild health check failed after swap. Rollback attempted."
+      exit 1
+    fi
   else
-    echo "ERROR: Strict rebuild failed. Live web container continues serving old prerenders."
-    docker volume rm "${BUILD_VOLUME}" 2>/dev/null || true
+    echo "ERROR: Strict rebuild failed. Live web container unchanged."
+    docker rm -f "${REBUILD_CONTAINER}" 2>/dev/null || true
     echo "  Site remains up with stale prerender data. Manual intervention required."
     exit 1
   fi
